@@ -11,6 +11,10 @@ if (!(canvas instanceof HTMLCanvasElement)) {
 const hud = new Hud();
 const game = new Game(canvas, hud);
 
+// Gancho de teste E2E (mesmo padrão do __av do arcade): expõe o jogo para
+// o navegador headless ler snapshot/modo/onda sem adivinhar pelo DOM.
+(window as any).__vava = { game };
+
 /** Modo Hub: ?hub=1&room=&name=&create=1|0&expect=&slot=&hubUrl=&htok= */
 function readHubParams(): HubParams | null {
   try {

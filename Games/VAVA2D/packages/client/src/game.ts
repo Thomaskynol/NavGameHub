@@ -8,6 +8,7 @@ import {
 } from '@vava/shared';
 import type {
   GameEvent,
+  GameMode,
   MapId,
   ServerMessage,
   Snapshot,
@@ -67,6 +68,8 @@ export class Game {
   private mapId: MapId = 'field';
   private votedMap: MapId | null = null;
   private mapvoteBound = false;
+  private votedMode: GameMode | null = null;
+  private modevoteBound = false;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -81,6 +84,7 @@ export class Game {
       reload: () => window.location.reload(),
     });
     this.bindMapVote();
+    this.bindModeVote();
 
     window.addEventListener('keydown', (event) => {
       if (event.code !== 'Escape' || !this.joined) return;
@@ -241,6 +245,7 @@ export class Game {
     this.hitMarkerUntil = 0;
     this.mapId = 'field';
     this.votedMap = null;
+    this.votedMode = null;
     document.getElementById('mapvote-overlay')?.classList.add('hidden');
 
     this.input.setEnabled(false);
@@ -334,7 +339,55 @@ export class Game {
   private voteMap(map: MapId): void {
     this.votedMap = map;
     this.connection?.send({ t: 'voteMap', map });
+    // O briefing encerra quando os votos de mapa completam; sem isso o voto
+    // de modo chegaria tarde. Carrega o modo junto (default FFA = abstenção):
+    // quem escolheu Horda antes já tem votedMode='horde' e é preservado.
+    this.connection?.send({ t: 'voteMode', mode: this.votedMode ?? 'ffa' });
     this.refreshMapVote();
+  }
+
+  private bindModeVote(): void {
+    if (this.modevoteBound) return;
+    this.modevoteBound = true;
+    document.getElementById('modevote-ffa')?.addEventListener('click', () => this.voteMode('ffa'));
+    document.getElementById('modevote-horde')?.addEventListener('click', () => this.voteMode('horde'));
+  }
+
+  private voteMode(mode: GameMode): void {
+    this.votedMode = mode;
+    this.connection?.send({ t: 'voteMode', mode });
+    this.refreshModeVote();
+  }
+
+  /** Overlay de modo: FFA x Horda, maioria vence, abstenção conta como FFA. */
+  private updateModeVote(snapshot: Snapshot): void {
+    const overlay = document.getElementById('mapvote-overlay');
+    if (!overlay) return;
+    if (snapshot.phase !== 'waiting' || !snapshot.modeVote) {
+      this.votedMode = null;
+      return;
+    }
+    this.refreshModeVote();
+  }
+
+  private refreshModeVote(): void {
+    const vote = this.latest?.modeVote;
+    if (!vote) return;
+    const ffaCount = document.getElementById('modevote-ffa-count');
+    const hordeCount = document.getElementById('modevote-horde-count');
+    const status = document.getElementById('modevote-status');
+    const ffaBtn = document.getElementById('modevote-ffa');
+    const hordeBtn = document.getElementById('modevote-horde');
+    if (!ffaCount || !hordeCount || !status) return;
+    ffaCount.textContent = String(vote.ffa);
+    hordeCount.textContent = String(vote.horde);
+    ffaBtn?.classList.toggle('picked', this.votedMode === 'ffa');
+    hordeBtn?.classList.toggle('picked', this.votedMode === 'horde');
+    const need = Math.floor(vote.total / 2) + 1;
+    status.textContent =
+      this.votedMode !== null
+        ? `Você votou ${this.votedMode === 'horde' ? 'Horda' : 'FFA'} — aguardando…`
+        : `Modo: Horda precisa de ${need} de ${vote.total} · abstenção conta como FFA`;
   }
 
   /** Overlay de votação: 2 botões + timer + placar ao vivo; some ao começar. */
@@ -387,6 +440,7 @@ export class Game {
     this.interpolator.push(snapshot, performance.now());
     this.predictor.applyServerState(snapshot.you);
     this.updateMapVote(snapshot);
+    this.updateModeVote(snapshot);
 
     if (snapshot.phase === 'cardSelection') {
       if (this.cardChosen) this.refreshCardWaiting();

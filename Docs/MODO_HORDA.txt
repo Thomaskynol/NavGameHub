@@ -1,0 +1,628 @@
+================================================================================
+VAVA2D — MODO HORDA (PLAYERS VS ZUMBI)
+Modelo de produto e plano inicial para implementação futura
+================================================================================
+
+Projeto: Game Hub
+Componente: Games/VAVA2D (somente ele)
+Data: 2026-11-27
+Status (atualizado Fase 4, 2026-11-30): Fases 1–4 implementadas e validadas
+em localhost (testes de servidor 33, perf 8j/70 zumbis, navegador headless
+com 2 clientes jogando Horda). Números de §16 seguem CHUTES (não
+balanceados); offline/LAN com 2 máquinas segue pendente (sem ambiente).
+Ambiente: Linux, navegador desktop, LAN, offline após a preparação.
+
+Este arquivo registra a conversa de modelagem. Ele NÃO é prova de que o modo
+existe ou foi testado — a prova está nos testes (packages/server/test/
+horde*.test.ts, tools/horde-browser.mjs) e na validação da Fase 4 abaixo.
+
+FASE 4 — ROBUSTEZ E VALIDAÇÃO (2026-11-30, feita)
+- Anti-stall com tolerância (horde.ts): 3 s sem progresso (>10 px) →
+  reposiciona num ponto caminhável perto do vivo mais próximo (tenta
+  90/150/220 px, vale nos 2 mapas). Exceções: cuspidor segurando a posição
+  de cuspe (<=350 px com linha de tiro) não teleporta; chefe em investida
+  nunca teleporta. Teste dedicado: horde-antistall.test.ts (5).
+- Perf 8j/70 zumbis, medido em localhost (horde-perf.test.ts):
+  snapshot JSON 8511 B (< teto WS 16 KB — SEM culling), sim tick médio
+  0,15 ms (60 Hz = 16,6 ms), buildSnapshot médio 0,02 ms (20 Hz = 50 ms).
+  Números variam por máquina; o teste registra os valores no log.
+- Browser headless, 2 clientes (tools/horde-browser.mjs): 2 contextos
+  isolados votam mapa+Horda via UI, O1 nasce, HUD mostra ONDA 1, tecla move
+  o jogador, zumbis andam/interpolam, canvas redesenha, sem pageerror.
+  Falta de UI de voto de modo (só existia de mapa) corrigida no cliente:
+  botões FFA/Horda no briefing + clique no mapa carrega o modo atual.
+- Balance 2–8: só a matemática da escala está coberta em teste
+  (orçamento ×1+0,15×(n-2), cap 30–70, HP por onda); jogar de verdade com
+  grupos de 2 a 8 p/ calibrar segue pendente.
+- Offline/LAN com 2 máquinas segue pendente (sem ambiente); localhost OK.
+
+--------------------------------------------------------------------------------
+1. DECISÕES FECHADAS
+--------------------------------------------------------------------------------
+
+- Co-op: todos os jogadores contra a horda controlada pelo servidor.
+  Não há jogador controlando zumbis.
+- 2 a 8 jogadores. Mantém o mínimo de 2 do Hub; solo fica fora do MVP.
+- Endless: ondas infinitas, cada vez mais difíceis. A run vai até onde o grupo
+  aguentar e termina quando a equipe inteira cai.
+- Sem extração voluntária. Sem recorde persistente.
+- Reservas compartilhadas de respawn (regra detalhada abaixo).
+- Chefe a cada 5 ondas (5, 10, 15...).
+- 4 tipos de zumbi + chefe no MVP:
+  Errante, Corredor, Brutamontes, Cuspidor e Colosso.
+- Estouro, revive por aliado, economia de scrap e recorde ficam para depois.
+- Fogo amigo desligado: balas, granadas e chamas ferem só zumbis.
+- O modo é escolhido no lobby do próprio VAVA2D, por voto, como o mapa.
+  Horda só passa se a maioria da sala votar Horda; abstenção conta como FFA.
+- O Hub não muda de contrato. O modo é interno ao VAVA2D.
+
+--------------------------------------------------------------------------------
+2. VISÃO E PILARES
+--------------------------------------------------------------------------------
+
+Pitch:
+  A mesma arena, a mesma pistola, o mesmo dash. Agora o grupo enfrenta ondas
+  infinitas de zumbis, com dificuldade crescente e um chefe a cada 5 ondas.
+  Não há vitória final: há o quanto a equipe aguenta.
+
+Não é tower defense, não é RPG e não é um jogo novo no Hub. É VAVA2D com outra
+fonte de pressão: muitos corpos, spawns telegrafados e disputa de espaço.
+
+Pilares:
+  1. Cooperação sem classes — papéis emergem da arma, da carta e da posição.
+  2. Ameaça legível — silhuetas distintas, spawn telegrafado e tipos com função.
+  3. O mapa é a defesa — portas da casa, becos da Cidade, pedras e árvores.
+  4. Run curta por onda, longa por ambição — cada onda é uma unidade; a run
+     termina só na queda da equipe.
+  5. Reuso do que já é bom — mapas, armas, cartas, drops e powerups existentes.
+
+--------------------------------------------------------------------------------
+3. LOOP DA PARTIDA
+--------------------------------------------------------------------------------
+
+1. Briefing (10 s):
+   - Voto de modo (FFA x Horda) + voto de mapa na mesma tela.
+   - Horda precisa de maioria da sala; abstenção = FFA.
+2. Início:
+   - Todos entram na mesma partida.
+   - Onda 1 começa após uma preparação curta (~5 s).
+   - O timer da run conta para cima (tempo total sobrevivido).
+3. Onda:
+   - Spawns telegrafados (aviso visual antes de o zumbi nascer).
+   - Limite de zumbis ativos.
+   - A onda termina quando todos os zumbis da onda morreram.
+4. Intermissão:
+   - Escolha de carta (10 s, com fim antecipado quando todos escolhem).
+   - A próxima onda começa em seguida.
+5. Chefe:
+   - A cada 5 ondas (5, 10, 15...).
+   - O chefe não encerra a run: matá-lo limpa a onda, os adds somem e a
+     escada continua.
+6. Fim:
+   - Equipe toda caída e sem reservas = derrota.
+   - Resultado (8 s) mostra onda alcançada, tempo, abates e MVP.
+   - Grupo volta para a mesma sala do Hub.
+7. Entrada no meio:
+   - Quem entra durante a partida vira reforço na onda atual.
+   - Entra com proteção de spawn.
+   - O Hub já permite isso via midMatchJoin=true.
+
+--------------------------------------------------------------------------------
+4. REGRAS CENTRAIS
+--------------------------------------------------------------------------------
+
+Equipe
+  - Co-op 2–8.
+  - Fogo amigo desligado.
+  - Balas, granadas e chamas ferem apenas zumbis.
+  - O powerup de duelo não deve nascer no modo Horda.
+
+Vida
+  - Vida máxima: 100.
+  - Cura por powerup de vida, carta de lifesteal ou revives de fim de onda.
+  - Sem regeneração passiva.
+
+Morte e reservas compartilhadas
+  - A equipe começa com 2 + ceil(jogadores / 2) reservas, máximo 6.
+    Exemplos: 2 jogadores = 3 reservas; 8 jogadores = 6 reservas.
+  - Ao morrer com reserva disponível:
+      * gasta 1 reserva;
+      * respawna em 5 s;
+      * volta com a vida cheia e proteção de spawn.
+  - Ao morrer sem reserva:
+      * fica caído até o fim da onda;
+      * não atira, não se move, mas continua assistindo e votando? (ver abaixo)
+      * se a equipe limpar a onda, ele volta com 50 de vida.
+  - Ao limpar uma onda:
+      * a equipe ganha 1 reserva, até o máximo de 6.
+  - Derrota:
+      * todos os jogadores caídos ao mesmo tempo e sem reservas.
+  - Observação: um jogador caído sem reserva ainda pode votar em cartas e
+    acompanhar o placar; ele não pode jogar até o fim da onda.
+
+Fim da run
+  - Só a queda da equipe.
+  - Não há extração, botão de vitória ou recorde.
+  - Se o grupo quiser parar antes, os jogadores saem da partida.
+  - Regra operacional: se o último jogador sair de uma sala de Horda, a sala
+    vai para "ended" como abandono, para o Hub encerrar na hora e não deixar
+    sala órfã.
+
+Escala por número de jogadores
+  - Orçamento de zumbis: base da onda × (1 + 0,15 × (jogadores - 2)).
+  - Exemplos: 2 jogadores = 1,00x; 8 jogadores = 1,90x.
+  - Limite de zumbis ativos: aproximadamente 30 a 70, conforme onda e jogadores.
+  - O HP/velocidade/dano dos zumbis também cresce por onda (ver seção 6).
+
+--------------------------------------------------------------------------------
+5. DIRETOR DE ONDAS
+--------------------------------------------------------------------------------
+
+A dificuldade deve vir de composição, velocidade e quantidade — não apenas de
+HP alto. Evitar "bullet sponge".
+
+Desbloqueio de tipos (proposta inicial):
+  Onda 1: Errante
+  Onda 2: Errante + Corredor
+  Onda 4: + Brutamontes
+  Onda 5: Chefe (Colosso) + mix
+  Onda 6: + Cuspidor
+  Onda 8 (fase 2): + Estouro
+  Ondas 10, 15, 20...: Chefe + mix
+
+Curva ilustrativa (NÃO validada):
+  Onda   Novidade          Orçamento base   Multiplicador de HP
+   1     Errante            8                1,00x
+   2     Corredor          10                1,07x
+   4     Brutamontes       14                1,21x
+   5     Chefe             12 + chefe        1,28x
+   6     Cuspidor          18                1,35x
+  10     Chefe + mix       26                1,63x
+  20     Chefe + mix       46                2,33x
+
+Regras do diretor:
+  - O orçamento base é multiplicado pela escala de jogadores.
+  - O spawn é distribuído ao longo da onda; não nasce tudo de uma vez.
+  - Respeitar o limite de ativos.
+  - Escolher pontos de spawn longe dos jogadores.
+  - Avisar o spawn ~1,5 s antes (círculo/portal).
+  - A onda só termina quando o último zumbi da onda morre.
+  - Chefe: ao morrer, os adds da onda somem e a onda é considerada limpa.
+  - Anti-stall: se um zumbi ficar sem progresso por vários segundos (preso em
+    geometria ou jogador em ponto inalcançável), reposicioná-lo para um ponto
+    válido perto do jogador mais próximo. Isso precisa ser testado nos dois
+    mapas.
+
+--------------------------------------------------------------------------------
+6. BESTIÁRIO
+--------------------------------------------------------------------------------
+
+MVP:
+
+  Errante
+    - Papel: fodder lento.
+    - Comportamento: anda até o jogador mais próximo, ataca por contato.
+    - Função: ensinar a mirar, recarregar e kitar.
+    - Números iniciais: ~80 HP, velocidade ~70, dano ~12, ataque ~1,0 s.
+
+  Corredor
+    - Papel: pressão rápida.
+    - Comportamento: corre até o jogador, ataca por contato.
+    - Função: punir recarga e posicionamento parado.
+    - Números iniciais: ~50 HP, velocidade ~150, dano ~8, ataque ~0,8 s.
+
+  Brutamontes
+    - Papel: tanque.
+    - Comportamento: lento, muito HP, empurra o jogador ao acertar.
+    - Função: quebrar camping e forçar movimento.
+    - Números iniciais: ~450 HP, velocidade ~55, dano ~30, ataque ~1,5 s.
+
+  Cuspidor
+    - Papel: ranged / negação de área.
+    - Comportamento: para a ~350 px e cospe ácido em linha reta.
+    - Função: obrigar movimento mesmo à distância.
+    - Números iniciais: ~70 HP, velocidade ~60, projétil ~300 px/s, dano ~10,
+      recarga ~2,5 s.
+
+  Colosso (chefe)
+    - Papel: pico a cada 5 ondas.
+    - Comportamento: muito HP, ataque corpo a corpo, invoca Errante/Corredor
+      periodicamente, investe contra o jogador mais próximo.
+    - Função: quebrar a rotina e exigir foco de fogo.
+    - Números iniciais: ~2.500 HP (escala com onda e jogadores), velocidade ~50,
+      dano ~40, raio grande.
+    - Ao morrer: limpa a onda e remove os adds.
+
+Fase 2:
+
+  Estouro
+    - Papel: punir aglomeração.
+    - Comportamento: corre até perto do jogador e explode; ou explode ao morrer.
+    - Números iniciais: ~60 HP, velocidade ~110, explosão ~120 px, dano ~35.
+
+--------------------------------------------------------------------------------
+7. PROGRESSÃO
+--------------------------------------------------------------------------------
+
+Cartas
+  - Escolha após cada onda.
+  - As 10 cartas existentes do VAVA2D continuam valendo:
+    homing, dashShot, weaponCycle, deathGrenade, powerupDuration, ricochet,
+    slowKnockback, wallBounce, chargedShot, dashInvis.
+  - Máximo de 3 cartas equipadas; carta nova substitui a mais antiga.
+  - Sem cartas novas no MVP.
+  - O timer de 60 s do FFA não vale no modo Horda; a escolha é por onda.
+  - Fim antecipado quando todos os presentes escolhem.
+
+Drops e powerups
+  - Drops de arma continuam (lança-chamas, espingarda, minigun).
+  - Powerups continuam: speed, heal, shield, damage, cooldown, grenade,
+    giant, lifesteal.
+  - O powerup de duelo deve ser desativado no modo Horda.
+  - A munição continua infinita via recarga; não há economia de compra.
+
+Pontuação
+  - Equipe: onda alcançada e tempo sobrevivido.
+  - Individual: abates de zumbis.
+  - Resultado: onda, tempo, abates por jogador e MVP.
+  - Sem recorde persistente no MVP.
+
+--------------------------------------------------------------------------------
+8. MAPAS
+--------------------------------------------------------------------------------
+
+- Usar os dois mapas existentes: Campo e Cidade Neon.
+- O voto de mapa continua valendo no modo Horda.
+- Campo: a casa central vira fortaleza/gargalo.
+- Cidade: becos e prédios viram labirinto; exige pathing melhor.
+- Pontos de spawn de zumbis precisam ser próprios por mapa, nas bordas e em
+  locais caminháveis, longe dos jogadores.
+- O pathing é o maior risco técnico do modo. Testar zumbis entrando na casa,
+  saindo por portas, contornando pedras/árvores e atravessando becos da Cidade.
+
+--------------------------------------------------------------------------------
+9. UX E HUD
+--------------------------------------------------------------------------------
+
+Briefing
+  - Cards de modo: FFA e Horda.
+  - Cards de mapa: Campo e Cidade Neon.
+  - Contagem de votos e texto de regra:
+    "Horda precisa de 3 de 5" / "Abstenção conta como FFA".
+  - Um único timer de 10 s para o briefing.
+
+HUD em jogo
+  - Topo: ONDA N (não um timer de 5 minutos).
+  - Zumbis restantes na onda.
+  - Barra de vida do chefe quando ativo.
+  - Reservas da equipe (pips/ícones).
+  - Status dos aliados (jogando, caído, respawnando).
+  - Timer da run contando para cima.
+  - Placar individual de abates.
+
+Killfeed
+  - Mostrar apenas mortes de jogadores, entrada/saída e eventos do chefe.
+  - Abates de zumbis não entram no killfeed; usar número flutuante/partícula
+    para evitar spam.
+
+Caído
+  - Overlay com "Respawn em 5 s" quando há reserva.
+  - Overlay com "Aguardando o fim da onda" quando não há reserva.
+  - Mostrar quem está caído e quantas reservas restam.
+
+Resultado
+  - "Onda 14 — a horda venceu".
+  - Tempo sobrevivido, abates por jogador e MVP.
+  - Botão/caminho de volta para a sala do Hub.
+  - Sem recorde persistente.
+
+Visual
+  - Zumbis vetoriais desenhados em código, sem assets externos.
+  - Silhuetas distintas por tipo.
+  - Paleta doentia: verde, ácido, sangue, osso.
+  - Manter a identidade do VAVA2D (canvas 2D, top-down, neon).
+
+--------------------------------------------------------------------------------
+10. INTEGRAÇÃO COM O HUB
+--------------------------------------------------------------------------------
+
+Nenhuma mudança de contrato no Hub:
+
+  - O Hub continua vendo uma sala de VAVA2D com 2–8 jogadores.
+  - minPlayers = 2; maxPlayers = 8.
+  - midMatchJoin = true: reforço entra na onda atual.
+  - phase:
+      waiting      -> lobby
+      playing      -> playing
+      cardSelection -> playing
+      ended        -> results
+  - close e hubOwner continuam iguais.
+  - O Hub só encerra a partida quando o jogo responde results/ended.
+  - O Hub não precisa saber o que é uma onda ou um zumbi.
+
+Cuidados operacionais:
+
+  1. Em Horda, NÃO voltar para "waiting" quando a sala cai para 1 jogador.
+     O último sobrevivente continua; se ele cair, a equipe é derrotada.
+     Se o jogo voltar para lobby, o Hub acha que a partida ainda está rolando
+     e não devolve o grupo.
+
+  2. Se o último jogador sair da partida, a sala de Horda deve ir para "ended"
+     como abandono. Sem isso, a sala fica vazia em "lobby" e o Hub só descobre
+     pela ausência (404) depois do TTL de 60 s. O encerramento imediato evita
+     sala órfã e espera desnecessária.
+
+  3. O grupo que quiser parar antes de morrer simplesmente sai da partida.
+     Não há voto de extração nem recompensa por sair.
+
+  4. Entrada no meio: o jogador entra na onda atual, com proteção de spawn.
+     O orçamento da onda já foi definido; o reforço é um bônus tático.
+
+  5. Resultado: 8 s de tela e volta para a mesma sala do Hub, como no FFA.
+
+--------------------------------------------------------------------------------
+11. ARQUITETURA TÉCNICA PROPOSTA
+--------------------------------------------------------------------------------
+
+Estado e tipos compartilhados
+  - GameMode = 'ffa' | 'horde'.
+  - Snapshot.mode: GameMode.
+  - Snapshot.horde?: {
+      wave: number;
+      waveState: 'preparing' | 'active' | 'intermission';
+      remaining: number;      // zumbis por nascer + vivos
+      reserves: number;
+      result: 'wiped' | 'abandoned' | null;
+      nextWaveIn?: number;
+    }
+  - NetZombie: { id, kind, x, y, health }.
+  - NetAcid (fase 2 ou Cuspidor): projéteis de ácido.
+  - GameEvent novos:
+      zombieWarning, zombieKill, zombieHitPlayer, waveStart, waveClear,
+      hordeEnd, bossSpawn, bossDown.
+
+Servidor
+  - Novo módulo packages/server/src/horde.ts:
+      * diretor de ondas;
+      * orçamento e composição;
+      * spawn queue e limite de ativos;
+      * IA dos zumbis;
+      * pathfinding;
+      * dano dos zumbis nos jogadores;
+      * projéteis de ácido;
+      * chefe e invocações;
+      * anti-stall.
+  - room.ts:
+      * guardar mode, horde state, reservas, zumbis;
+      * branches de update por modo;
+      * filtro de dano (fogo amigo);
+      * spawn de jogador longe da horda;
+      * condições de fim (wipe/abandono);
+      * snapshot com mode/horde/zombies;
+      * desativar duelo e timer de 60 s no modo Horda.
+  - session.ts:
+      * mensagem de voto de modo (ou incluir no voto de mapa);
+      * validação do voto.
+  - static.ts:
+      * phase mapping continua igual;
+      * test hooks para ondas/chefe/derrota, se necessário.
+
+Pathfinding
+  - Flow field em grid por mapa, considerando obstáculos inflados pelo raio do
+    zumbi.
+  - Multi-source BFS a partir dos jogadores vivos.
+  - Recalcular quando os jogadores mudam de célula ou a cada ~0,5 s.
+  - Zumbis seguem o gradiente e deslizam em obstáculos.
+  - Separação leve entre zumbis é opcional; evitar O(n²) caro.
+
+Rede e performance
+  - Snapshot a 20 Hz continua.
+  - NetZombie ocupa espaço; limitar ativos e medir o tamanho do snapshot.
+  - Se necessário, culling por interesse (só zumbis próximos de cada jogador).
+  - 60 Hz de simulação com 8 jogadores + 70 zumbis + balas precisa ser medido.
+  - Não presumir que a LAN aguenta sem medição.
+
+Dano e colisão
+  - Balas de jogador: ignoram jogadores aliados, acertam zumbis.
+  - Granadas/chamas: ignoram jogadores, acertam zumbis.
+  - Zumbis: atacam jogadores; Cuspidor usa projétil; chefe usa corpo a corpo.
+  - Jogadores podem atravessar zumbis? Proposta: sim, como já atravessam
+    jogadores; o dano é por ataque/contato, não por corpo. Evita travar o
+    movimento e mantém o pilar de fluidez.
+  - Zumbis colidem com obstáculos e deslizam.
+
+Testes
+  - packages/server/test/horde.test.ts:
+      * voto de modo e maioria;
+      * onda 1 nasce e termina;
+      * dano de zumbi em jogador;
+      * fogo amigo não fere aliado;
+      * reserva gasta e respawna;
+      * sem reserva, caído até o fim da onda;
+      * todos caídos = ended;
+      * chefe na onda 5 e onda continua após a morte dele;
+      * pathing na casa e na Cidade;
+      * snapshot com mode/horde/zombies;
+      * abandono com último jogador saindo;
+      * FFA sem regressão.
+  - Teste de integração com clientes fake (padrão atual do projeto).
+  - Teste de navegador com dois contextos isolados.
+  - Teste de performance/snapshot com 8 jogadores e 70 zumbis.
+  - Teste offline/LAN depois de preparado.
+
+--------------------------------------------------------------------------------
+12. ESCOPO DO MVP
+--------------------------------------------------------------------------------
+
+Entra:
+  - Voto de modo + mapa no briefing.
+  - Diretor de ondas endless com escala por jogador.
+  - 4 tipos de zumbi + chefe:
+    Errante, Corredor, Brutamontes, Cuspidor, Colosso.
+  - Reservas compartilhadas.
+  - Cartas após cada onda.
+  - Drops e powerups existentes; duelo desativado.
+  - Os dois mapas.
+  - HUD, killfeed, overlay de caído e resultado.
+  - Saída por abandono quando o último jogador sai.
+  - Testes unitários, integração, navegador e performance básica.
+
+Não entra no MVP:
+  - Estouro.
+  - Revive por aliado.
+  - Extração voluntária.
+  - Recorde persistente ou ranking.
+  - Economia de scrap/loja.
+  - Mapa dedicado.
+  - Áudio novo de horda.
+  - Solo (1 jogador) pelo Hub.
+  - Mudanças no contrato do Hub.
+
+--------------------------------------------------------------------------------
+13. FASES DE IMPLEMENTAÇÃO
+--------------------------------------------------------------------------------
+
+Fase 1 — Modo e briefing
+  - GameMode no shared.
+  - Voto de modo + mapa.
+  - Regra de maioria da sala para Horda.
+  - Snapshot com mode.
+  - Regressão completa do FFA.
+
+Fase 2 — Núcleo da horda
+  - Diretor de ondas.
+  - Errante e Corredor.
+  - Spawns telegrafados e limite de ativos.
+  - Pathfinding básico nos dois mapas.
+  - Reservas, respawn, caído e derrota.
+  - HUD de onda/reservas.
+  - Testes de servidor.
+
+Fase 3 — Escala e variedade
+  - Brutamontes e Cuspidor.
+  - Chefe a cada 5 ondas e invocações.
+  - Cartas por onda e integração com drops/powerups.
+  - Curva de dificuldade e escala por jogadores.
+  - Resultado e MVP.
+
+Fase 4 — Robustez e validação: FEITA (anti-stall com tolerância nos
+2 mapas; perf 8j/70: snapshot 8511 B sem culling, sim 0,15 ms; browser
+2 clientes; UI de voto de modo no cliente; docs).
+
+--------------------------------------------------------------------------------
+14. CRITÉRIOS DE ACEITE
+--------------------------------------------------------------------------------
+
+1. Sala de 2–8 jogadores vota Horda; todos entram na mesma partida; FFA
+   continua funcionando sem regressão.
+2. Onda 1 começa; zumbis nascem telegrafados, andam até os jogadores e causam
+   dano; jogadores atiram/granadeiam; fogo amigo não fere aliados.
+3. Limpar uma onda abre a escolha de carta e a próxima onda; tipos e números
+   escalam.
+4. Chefe na onda 5; matá-lo limpa a onda e a run continua.
+5. Morte gasta reserva e respawna; sem reservas, o jogador fica caído até o fim
+   da onda; todos caídos = ended.
+6. Último jogador saindo = ended por abandono; o Hub devolve o grupo sem sala
+   órfã.
+7. Entrada no meio funciona; zumbis aparecem/interpolam corretamente no cliente.
+8. Testes unitários, de integração e de navegador passam; sem regressão no FFA;
+   fluxo offline/LAN validado quando o ambiente permitir.
+
+--------------------------------------------------------------------------------
+15. RISCOS E PONTOS A VALIDAR
+--------------------------------------------------------------------------------
+
+1. Pathfinding na casa e na Cidade.
+   - Maior risco técnico.
+   - Flow field + testes de "zumbi chega no jogador" nos dois mapas.
+   - Anti-stall para zumbis presos.
+
+2. Performance e tamanho do snapshot.
+   - 70 zumbis + balas + projéteis de ácido + 8 jogadores.
+   - Medir tick e bytes por snapshot; limitar ativos; culling se necessário.
+
+3. Balanceamento 2–8.
+   - Escala por jogador pode deixar 2 jogadores no limite e 8 trivial.
+   - Testar ondas iniciais e ondas 10/20 com grupos de tamanhos diferentes.
+
+4. Curva de dificuldade.
+   - Evitar bullet sponge.
+   - Aumentar composição, velocidade e quantidade antes de HP.
+
+5. Fricção do voto de modo.
+   - Briefing único, padrão FFA, maioria da sala.
+   - Medir se o voto de 10 s atrapalha o fluxo.
+
+6. Entrada no meio.
+   - Reforço pode trivializar a onda.
+   - Proteção de spawn e escala já definida; observar.
+
+7. Saída/abandono.
+   - Último jogador saindo precisa gerar ended imediato.
+   - Validar que o Hub não fica preso em lobby/playing.
+
+8. Escopo.
+   - Endless + 4 tipos + chefe + pathing + HUD é maior que o modo de 6 ondas.
+   - Estouro, revive, extração e recorde ficam claramente fora do MVP.
+
+--------------------------------------------------------------------------------
+16. NÚMEROS INICIAIS (A CALIBRAR)
+--------------------------------------------------------------------------------
+
+Todos os números abaixo são chute inicial, não balanceamento validado
+(mantidos como chute após a Fase 4; só a matemática da escala tem teste):
+
+  Jogadores: 2–8
+  Vida do jogador: 100
+  Respawn com reserva: 5 s
+  Reservas iniciais: 2 + ceil(jogadores / 2), máx. 6
+  Reserva por onda limpa: +1, máx. 6
+  Reserva por chefe: +1 (avaliar +2)
+  Preparação da onda 1: ~5 s
+  Briefing: 10 s
+  Escolha de carta: 10 s (fim antecipado)
+  Chefe: a cada 5 ondas
+  Orçamento base: 8 + 3 × (onda - 1) (ajustar)
+  Escala por jogadores: 1 + 0,15 × (jogadores - 2)
+  HP por onda: 1 + 0,07 × (onda - 1)
+  Velocidade por onda: 1 + 0,015 × (onda - 1), cap ~1,4x
+  Dano por onda: 1 + 0,03 × (onda - 1), cap ~2,0x
+  Limite de ativos: ~30–70
+  Spawn: ~1 zumbi a cada 0,4 s (mais rápido em ondas altas)
+  Boss HP: ~2.500 × escala de jogadores × escala de onda
+
+--------------------------------------------------------------------------------
+17. FORA DO ESCOPO (EXPLÍCITO)
+--------------------------------------------------------------------------------
+
+- Jogador controlando a horda.
+- Solo (1 jogador) pelo Hub.
+- Extração voluntária.
+- Recorde persistente, ranking ou histórico.
+- Revive por aliado.
+- Economia de scrap/loja.
+- Estouro no MVP.
+- Mapa dedicado.
+- Áudio novo de horda.
+- Mudanças no contrato do Hub.
+- Alterações nos outros jogos.
+
+--------------------------------------------------------------------------------
+18. PRÓXIMOS PASSOS
+--------------------------------------------------------------------------------
+
+1. Revisar este modelo com o proprietário e confirmar os pontos ainda propostos:
+   - ambos os mapas no MVP;
+   - cartas a cada onda;
+   - fogo amigo desligado;
+   - regra de abandono com último jogador saindo;
+   - escala e números iniciais.
+2. Criar um plano de implementação por arquivo, com critérios de aceite.
+3. Implementar em incrementos, começando por modo/briefing e regressão do FFA.
+4. Validar cada incremento com testes reais; não considerar o modo pronto só
+   porque o código compila.
+5. Medir pathing, performance e balanceamento antes de declarar o MVP concluído.
+
+================================================================================
+FIM DO ARQUIVO
+================================================================================

@@ -1,7 +1,6 @@
-// Horda Fase 3 — diretor de ondas (servidor, autoridade).
-// O1 Errante, O2 Corredor, O4 Brutamontes, O6 Cuspidor (para ~350px,
-// projétil ácido 300px/s dano~10 recarga 2.5s, respeita parede),
-// chefe Colosso O5/O10/O15 (HP ~2500 escala onda+jogadores, invoca
+// Horda Fase 4 — anti-stall com tolerância (cuspidor segurando posição não
+// teleporta; chefe em investida nunca chega ao checkStall), diretor O1-O6,
+// Colosso O5/O10/O15 (HP ~2500 escala onda+jogadores, invoca
 // Errante/Corredor com cap, investe telegrafado, morte limpa adds).
 // Curva HP/vel/dano por onda + escala de jogadores no HP.
 import {
@@ -150,6 +149,10 @@ export function activeCapFor(wave: number, playerCount: number): number {
 }
 
 const CELL = 96;
+
+// Anti-stall: janela sem progresso (s) e progresso mínimo (px) p/ não teleportar.
+const STUCK_SECONDS = 3;
+const STUCK_MIN_PROGRESS = 10;
 
 export class HordeDirector {
   readonly zombies: Zombie[] = [];
@@ -444,7 +447,7 @@ export class HordeDirector {
       const total = this.queue.length + this.warnings.length + this.zombies.length;
       for (let i = 0; i < 2 && total + i < cap; i += 1) {
         const kind: ZombieKind = Math.random() < 0.5 ? 'shambler' : 'runner';
-        const spot = this.nearSpot(zombie as unknown as ZombieTarget, obstacles, 70);
+        const spot = this.nearSpot(zombie as unknown as ZombieTarget, obstacles);
         const warning: ZombieWarning = {
           id: this.nextId++,
           kind,
@@ -750,7 +753,14 @@ export class HordeDirector {
     zombie.y = Math.max(minY, Math.min(maxY, zombie.y));
   }
 
-  /** Anti-stall básico: 3s sem progresso → reposiciona perto do vivo mais próximo. */
+  /**
+   * Anti-stall Fase 4: sem progresso por N segundos (com tolerância) →
+   * reposiciona num ponto caminhável perto do vivo mais próximo.
+   * Exceções (não é stall, não teleporta):
+   * - chefe em investida: updateBoss retorna antes, nem chega aqui;
+   * - cuspidor parado na posição de cuspe (<=350px COM linha de tiro):
+   *   segurar posição cuspindo é o comportamento correto dele.
+   */
   private checkStall(
     zombie: Zombie,
     target: ZombieTarget,
@@ -759,37 +769,51 @@ export class HordeDirector {
     dt: number,
   ): void {
     const dist = Math.hypot(target.x - zombie.x, target.y - zombie.y);
+    if (
+      zombie.kind === 'spitter' &&
+      dist <= HORDE.spitRange &&
+      !this.segmentBlocked(zombie.x, zombie.y, target.x, target.y, obstacles)
+    ) {
+      zombie.stuckT = 0;
+      zombie.lastDist = dist;
+      return;
+    }
     zombie.stuckT += dt;
-    if (zombie.stuckT < 3) return;
+    if (zombie.stuckT < STUCK_SECONDS) return;
     const progressed = zombie.lastDist - dist;
     zombie.stuckT = 0;
     zombie.lastDist = dist;
-    if (progressed >= 10 || dist <= HORDE.attackRange + 40) return;
-    const spot = this.nearSpot(target, obstacles, 90);
+    if (progressed >= STUCK_MIN_PROGRESS || dist <= HORDE.attackRange + 40) return;
+    const spot = this.nearSpot(target, obstacles);
     if (spot) {
       zombie.x = spot.x;
       zombie.y = spot.y;
     }
   }
 
+  /**
+   * Ponto caminhável perto do vivo: tenta 90/150/220px em 8 direções
+   * (dentro da arena, fora de obstáculo). Sem ponto livre, mantém posição.
+   */
   private nearSpot(
     target: ZombieTarget,
     obstacles: readonly Obstacle[],
-    distance = 90,
   ): { x: number; y: number } | null {
-    const d = distance;
-    const offsets = [
-      [d, 0], [-d, 0], [0, d], [0, -d],
-      [d * 1.4, d * 0.7], [-d * 1.4, d * 0.7], [d * 1.4, -d * 0.7], [-d * 1.4, -d * 0.7],
-    ] as const;
-    for (const [ox, oy] of offsets) {
-      const x = target.x + ox;
-      const y = target.y + oy;
-      if (x < ARENA.inset || y < ARENA.inset || x > ARENA.width - ARENA.inset || y > ARENA.height - ARENA.inset) {
-        continue;
+    for (const distance of [90, 150, 220]) {
+      const d = distance;
+      const offsets = [
+        [d, 0], [-d, 0], [0, d], [0, -d],
+        [d * 1.4, d * 0.7], [-d * 1.4, d * 0.7], [d * 1.4, -d * 0.7], [-d * 1.4, -d * 0.7],
+      ] as const;
+      for (const [ox, oy] of offsets) {
+        const x = target.x + ox;
+        const y = target.y + oy;
+        if (x < ARENA.inset || y < ARENA.inset || x > ARENA.width - ARENA.inset || y > ARENA.height - ARENA.inset) {
+          continue;
+        }
+        if (pointBlockedByObstacle(x, y, HORDE.zombieRadius, obstacles)) continue;
+        return { x, y };
       }
-      if (pointBlockedByObstacle(x, y, HORDE.zombieRadius, obstacles)) continue;
-      return { x, y };
     }
     return null;
   }
