@@ -1405,7 +1405,7 @@ function useWeaponSkill(m, s, sk, targetId, opts, now) {
         const isThird = s.searingStage >= 2 && now <= s.searingUntil;
         const rng = isThird ? 9 : 3;
         if (world.dist(s.x, s.y, tx, ty) > rng) return { ok: false, error: 'Fora de alcance.' };
-        const sp = spendAndBreak(4, 'q', 1200); if (!sp.ok) return sp; // shortcut: custo/CD por etapa; janela combo 2,5s
+        const sp = spendAndBreak(4, 'q', 1200); if (!sp.ok) return sp; // DECISÃO lote1-bug4: CD 1,2s/etapa (hipótese; valores por etapa irrecuperáveis) + janela combo 2,5s confirmada (D.2). Os "2,5s" da tabela do CATALOGO são a janela de reset, não o CD por etapa (equipment.json rending-rage approx; catálogo cd 1.2).
         const applyRend = (p) => {
           if (now > p.rendUntil) p.rend = 0;
           p.rend = Math.min(3, p.rend + 1); p.rendUntil = now + 6000;
@@ -1430,6 +1430,8 @@ function useWeaponSkill(m, s, sk, targetId, opts, now) {
           if (r.ok) { hit = true; applyRend(p); }
         });
         if (!hit) return { ok: false, error: 'Errou.' }; // gasta mesmo errando (regra §4.5)
+        // Janela 2,5s expirada: combo recomeça da etapa 1 (efeito: "reseta em 2,5s").
+        if (now > (s.searingUntil || 0)) s.searingStage = 0;
         s.searingStage = (s.searingStage || 0) + 1; s.searingUntil = now + 2500;
         return { ok: true };
       }
@@ -1884,7 +1886,7 @@ function useWeaponSkill(m, s, sk, targetId, opts, now) {
         const err = needEnemy(m, s, d); if (err) return { ok: false, error: err };
         if (world.dist(s.x, s.y, d.x, d.y) > 12) return { ok: false, error: 'Fora de alcance.' };
         const sp = spendAndBreak(37, 'w', 15000); if (!sp.ok) return sp;
-        s.channel = { id: 'frost-beam', until: now + 2700, span: 2700, tickEvery: 300, next: now + 300, target: d.id, lock: true };
+        s.channel = { id: 'frost-beam', until: now + 2700, span: 2700, tickEvery: 300, next: now + 300, target: foeId(d), lock: true };
         return { ok: true };
       }
       if (wName === 'frost-nova') {
@@ -2944,10 +2946,14 @@ function snapshot(m) {
         // Layer 2: E de 2 usos (blood-bandit) — sinaliza 2º uso armado + expiração.
         eCombo: p.eStage && m.time <= p.eStage.until
           ? { armed: true, msLeft: Math.max(0, p.eStage.until - m.time), stacks: p.eStage.stacks } : null,
+        // Layer 3 (§10): finalização em curso (servidor é a fonte do progresso;
+        // cliente que não conhece estes campos mantém a estimativa local).
+        finish: p.finish ? { target: p.finish.target, msLeft: Math.max(0, p.finish.until - m.time) } : null,
+        finisher: p.finisher || null,
       };
     }),
     scores: boardOf(m),
-    monster: m.monster ? { x: +m.monster.x.toFixed(1), y: +m.monster.y.toFixed(1), hp: Math.ceil(m.monster.hp), maxHp: m.monster.maxHp, alive: m.monster.alive } : null,
+    monster: m.monster ? { x: +m.monster.x.toFixed(1), y: +m.monster.y.toFixed(1), hp: Math.ceil(m.monster.hp), maxHp: m.monster.maxHp, alive: m.monster.alive, effects: playerEffects(m, m.monster), efeitos: playerEffects(m, m.monster) } : null,
     dummy: m.dummy ? { x: m.dummy.x, y: m.dummy.y, hp: Math.ceil(m.dummy.hp), maxHp: m.dummy.maxHp } : null,
     pve: m.pve ? { dmgTotal: Math.round(m.pve.dmgTotal), dps5: +dps5s(m).toFixed(1), healTotal: Math.round(m.pve.healTotal) } : null,
     result: m.result,
