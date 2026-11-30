@@ -163,6 +163,57 @@ test('dagger E bloodthirsty-blade: toggle, bônus, lifesteal, mov, auto-dano', (
   assert.ok(s.hp > hA, 'lifesteal 100% do bônus');
 });
 
+// Contrato finish s6 (FFA): vítima em hp baixo + E bloodthirsty + ticks de jogo
+// => knocked (caído, vivo, sem morte), nunca morte direta. O E aceito precisa
+// derrubar em ~1s de jogo (2 ticks de 2,5%); sem isso o finish nunca arma.
+test('dagger E bloodthirsty-blade: 66hp + ticks => knocked (não morte) — finish s6', () => {
+  const m = mk(B('dagger', 'sunder-armor', 'dash', 'bloodthirsty-blade'));
+  const v = m.players.get('p1');
+  const tickDmg = v.maxHp * 0.025;
+  v.hp = Math.floor(tickDmg * 1.5); // entre 1 e 2 ticks (ex.: 66hp p/ 2277 max)
+  assert.ok(v.hp > tickDmg && v.hp < tickDmg * 2, `hp inicial exige 2 ticks (${v.hp})`);
+  const hp0 = v.hp;
+  const r = U(m, 'E', null);
+  assert.ok(r.ok && r.toggled === 'on', 'E aceito liga o buff');
+  assert.ok(v.bloodthirstyOn, 'buff ativo');
+  sim.tick(m, 500);
+  assert.ok(v.hp < hp0 && !v.knocked && v.alive, '1º tick fere sem derrubar');
+  for (let i = 0; i < 40 && !v.knocked; i++) sim.tick(m, 50); // +2s de jogo
+  assert.ok(v.knocked, 'auto-dano derrubou (knocked)');
+  assert.ok(v.alive, 'caído continua vivo');
+  assert.equal(v.deaths, 0, 'queda não conta morte');
+  assert.equal(v.hp, 0, 'hp zerado ao cair');
+  assert.ok(!v.bloodthirstyOn && v.bloodthirstyUntil === 0, 'buff cai ao cair');
+  const snap = sim.snapshot(m).players.find((p) => p.id === 'p1');
+  assert.ok(snap.knocked && !snap.alive, 'snapshot expõe knocked (fonte do finish)');
+  assert.equal(snap.downed.state, 'downed', 'downed detalha estado');
+});
+
+// Teto do auto-dano: 6 ticks x 2,5% = 15% do max; acima disso a vítima
+// sobrevive ao buff (sem knock) — documenta o limite que o s6 respeita (~4,5%).
+test('dagger E: hp cheio sobrevive aos 6s de buff (teto 15% do max)', () => {
+  const m = mk(B('dagger', 'sunder-armor', 'dash', 'bloodthirsty-blade'));
+  const v = m.players.get('p1');
+  assert.ok(U(m, 'E', null).ok, 'E aceito');
+  for (let i = 0; i < 140; i++) sim.tick(m, 50); // 7s de jogo
+  assert.ok(v.alive && !v.knocked, 'sobrevive ao buff integral');
+  assert.ok(!v.bloodthirstyOn, 'buff expirou');
+  assert.ok(v.hp < v.maxHp && v.hp > v.maxHp * 0.8, `~15% de auto-dano (${v.hp}/${v.maxHp})`);
+});
+
+// PvE: mesmo auto-dano mata direto com respawn 3s (sem caído) — §10 só vale PvP.
+test('pve: auto-dano do E mata direto com respawn (sem knocked)', () => {
+  const m = mk(B('dagger', 'sunder-armor', 'dash', 'bloodthirsty-blade'), undefined, 'pve');
+  const v = m.players.get('p1');
+  const tickDmg = v.maxHp * 0.025;
+  v.hp = Math.floor(tickDmg * 1.5);
+  assert.ok(U(m, 'E', null).ok, 'E aceito');
+  for (let i = 0; i < 30 && v.alive; i++) sim.tick(m, 50); // 1,5s de jogo
+  assert.ok(!v.alive && !v.knocked, 'morre direto, sem caído');
+  assert.equal(v.deaths, 1, 'conta 1 morte');
+  assert.ok(v.respawnAt > m.time, 'respawn 3s agendado');
+});
+
 test('fire Q: bolt (cast), burning-field (ponto), searing (direcional)', () => {
   let m = mk(B('fire', 'fire-bolt', 'flame-blast', 'pyroblast'));
   const h0 = hp(m);
