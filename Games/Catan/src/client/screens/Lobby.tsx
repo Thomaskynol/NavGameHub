@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CHAT_MAX_LENGTH, PLAYER_COLORS, type PlayerColor } from '../../shared/constants';
 import { useApp } from '../appContext';
+import { hubExpectReason, hubMissingPlayers, parseHubParams } from '../session';
 import { CopyIcon } from '../ui/icons';
 
 function CopyButton({ text, label = 'Copiar código' }: { text: string; label?: string }) {
@@ -38,6 +39,13 @@ export default function Lobby() {
   const isHost = me?.isHost ?? false;
   const players = view?.players ?? [];
 
+  // Expect do Hub (?hub=1&expect=N): sala Hub só libera o start com N presentes.
+  // Fluxo direto (sem Hub) => expect 0, comportamento inalterado.
+  const hubExpect = typeof window !== 'undefined' ? (parseHubParams(window.location.search)?.expect ?? 0) : 0;
+  const hubMissing = hubMissingPlayers(players.length, hubExpect);
+  const hubBlocked = hubExpect > 0 && players.length < hubExpect;
+  const hubReason = hubExpectReason(players.length, hubExpect);
+
   useEffect(() => {
     const el = chatLogRef.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -45,9 +53,11 @@ export default function Lobby() {
 
   const missing = Math.max(0, 2 - players.length);
   const notReady = players.filter((p) => !p.ready).length;
-  const startBlocked = players.length < 2 || notReady > 0;
-  const startReason =
-    players.length < 2
+  const baseBlocked = players.length < 2 || notReady > 0;
+  const startBlocked = baseBlocked || hubBlocked;
+  const startReason = hubBlocked
+    ? hubReason
+    : players.length < 2
       ? `Falta ${missing} jogador${missing > 1 ? 'es' : ''} (mínimo 2).`
       : notReady > 0
         ? `${notReady} jogador${notReady > 1 ? 'es' : ''} ainda não ${notReady > 1 ? 'estão' : 'está'} pronto${notReady > 1 ? 's' : ''}.`
@@ -133,6 +143,12 @@ export default function Lobby() {
               )}
             </div>
           ))}
+          {hubExpect > 0 && (
+            <p className="small muted" style={{ padding: '0 var(--s4) var(--s4)', margin: 0 }}>
+              Sala do Hub: esperados {hubExpect} jogador{hubExpect > 1 ? 'es' : ''}.
+              {hubMissing > 0 ? ` Faltam ${hubMissing}.` : ' Completo — o anfitrião pode iniciar.'}
+            </p>
+          )}
         </section>
 
         <section className="panel">

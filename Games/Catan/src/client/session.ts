@@ -37,6 +37,33 @@ export function parseHubParams(search: string): HubParams | null {
   };
 }
 
+/**
+ * Expect do Hub (item 12): quantos jogadores o Hub espera na sala.
+ * `expect<=0` = fluxo direto sem Hub (sem bloqueio, sem auto-ready).
+ * Nunca expulsa: só informa o que falta para liberar o start.
+ */
+export function hubMissingPlayers(playerCount: number, expect: number): number {
+  if (expect <= 0) return 0;
+  return Math.max(0, expect - playerCount);
+}
+
+/** Expect atingido (ou fluxo direto sem expect). */
+export function isHubExpectMet(playerCount: number, expect: number): boolean {
+  return hubMissingPlayers(playerCount, expect) === 0;
+}
+
+/** Motivo de bloqueio do start pelo expect ('' quando liberado). */
+export function hubExpectReason(playerCount: number, expect: number): string {
+  const missing = hubMissingPlayers(playerCount, expect);
+  if (missing === 0) return '';
+  return `Faltam ${missing} jogador${missing > 1 ? 'es' : ''} do Hub (esperados ${expect}).`;
+}
+
+/** Auto-ready só no modo Hub com expect (fluxo direto nunca marca sozinho). */
+export function shouldHubAutoReady(expect: number): boolean {
+  return expect > 0;
+}
+
 export interface StoredSession {
   roomCode: string;
   roomName: string;

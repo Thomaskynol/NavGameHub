@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { io as ioc, type Socket as ClientSocket } from 'socket.io-client';
-import { ROOM_CODE_ALPHABET } from '../../src/shared/constants';
+import { isValidRoomCode } from '../../src/shared/constants';
 import type { CommandResponse, GameCommand, GameView, LobbyAck, LobbyCommand, SessionPayload } from '../../src/shared/protocol';
 import type { EngineResult, RandomSource } from '../../src/shared/types';
 import type { GameEngineApi } from '../../src/server/engine';
@@ -300,8 +300,5 @@ export async function startedRoom(
 }
 
 export function assertCodeValid(code: string): void {
-  if (code.length !== 5) throw new Error(`código inválido: ${code}`);
-  for (const ch of code) {
-    if (!ROOM_CODE_ALPHABET.includes(ch)) throw new Error(`caractere inválido no código: ${ch}`);
-  }
+  if (!isValidRoomCode(code)) throw new Error(`código inválido: ${code}`);
 }

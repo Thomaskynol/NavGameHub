@@ -4,8 +4,8 @@ import {
   NICKNAME_MAX_LENGTH,
   PLAYER_COLORS,
   RESOURCE_KINDS,
-  ROOM_CODE_ALPHABET,
   ROOM_NAME_MAX_LENGTH,
+  isValidRoomCode,
 } from './constants';
 import { ERROR_CODES, type CommandEnvelope, type GameCommand, type LobbyCommand } from './protocol';
 import type { EngineError } from './types';
@@ -164,12 +164,12 @@ export function validateLobbyCommand(p: unknown): { ok: true; value: LobbyComman
         if (r) return { ok: false, error: invalid(r) };
         roomName = String(p.roomName);
       }
-      // Código solicitado (Hub): opcional, só precisa usar o alfabeto da sala.
+      // Código solicitado (Hub): opcional, 5 (legado) ou 6 (Hub).
       let roomCode: string | undefined;
       if (p.roomCode !== undefined) {
         if (typeof p.roomCode !== 'string') return { ok: false, error: invalid('Código da sala inválido') };
         const rc = p.roomCode.toUpperCase().trim();
-        if (rc.length === 0 || rc.length > 16 || ![...rc].every((ch) => ROOM_CODE_ALPHABET.includes(ch))) {
+        if (!isValidRoomCode(rc)) {
           return { ok: false, error: invalid('Código da sala inválido') };
         }
         roomCode = rc;
@@ -195,7 +195,7 @@ export function validateLobbyCommand(p: unknown): { ok: true; value: LobbyComman
       const c = checkString(p.code, 16, 'Código da sala');
       if (c) return { ok: false, error: invalid(c) };
       const code = String(p.code).toUpperCase().trim();
-      if (![...code].every((ch) => ROOM_CODE_ALPHABET.includes(ch))) return { ok: false, error: invalid('Código da sala inválido') };
+      if (!isValidRoomCode(code)) return { ok: false, error: invalid('Código da sala inválido') };
       const n = checkString(p.nickname, NICKNAME_MAX_LENGTH, 'Apelido');
       if (n) return { ok: false, error: invalid(n) };
       // Dono (htok) opcional no join: quando informado, precisa conferir com o
@@ -218,7 +218,7 @@ export function validateLobbyCommand(p: unknown): { ok: true; value: LobbyComman
       const c = checkString(p.code, 16, 'Código da sala');
       if (c) return { ok: false, error: invalid(c) };
       const code = String(p.code).toUpperCase().trim();
-      if (![...code].every((ch) => ROOM_CODE_ALPHABET.includes(ch))) return { ok: false, error: invalid('Código da sala inválido') };
+      if (!isValidRoomCode(code)) return { ok: false, error: invalid('Código da sala inválido') };
       const r = checkString(p.recoveryCode, 200, 'Código de recuperação');
       if (r) return { ok: false, error: invalid(r) };
       if (p.mode !== 'resume' && p.mode !== 'takeover' && p.mode !== 'claim') return { ok: false, error: invalid('Modo de sessão inválido') };

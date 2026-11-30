@@ -1,6 +1,6 @@
 // Home: apelido, criar/entrar sala, recuperar sessão, preferências rápidas.
 import { useState } from 'react';
-import { ROOM_CODE_LENGTH } from '../../shared/constants';
+import { ROOM_CODE_INPUT_MAX_LENGTH, isValidRoomCode } from '../../shared/constants';
 import { useApp } from '../appContext';
 import { saveSession } from '../session';
 
@@ -67,8 +67,8 @@ export default function Home() {
   const joinRoom = () =>
     withName(async () => {
       const code = joinCode.trim().toUpperCase();
-      if (code.length !== ROOM_CODE_LENGTH) {
-        toast('error', `O código da sala tem ${ROOM_CODE_LENGTH} letras.`);
+      if (!isValidRoomCode(code)) {
+        toast('error', 'O código da sala tem 5 letras (antiga) ou 6 (Hub).');
         return;
       }
       const res = await sendLobby({ type: 'join_room', code, nickname: name });
@@ -79,7 +79,7 @@ export default function Home() {
     withName(async () => {
       const code = recRoom.trim().toUpperCase();
       const rc = recCode.trim();
-      if (code.length !== ROOM_CODE_LENGTH || !rc) {
+      if (!isValidRoomCode(code) || !rc) {
         toast('error', 'Preencha o código da sala e o código de recuperação.');
         return;
       }
@@ -133,7 +133,7 @@ export default function Home() {
                 id="code"
                 className="input input-code"
                 value={joinCode}
-                maxLength={ROOM_CODE_LENGTH}
+                maxLength={ROOM_CODE_INPUT_MAX_LENGTH}
                 placeholder="ABCDE"
                 autoCapitalize="characters"
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
@@ -154,7 +154,7 @@ export default function Home() {
                 id="rec-room"
                 className="input input-code"
                 value={recRoom}
-                maxLength={ROOM_CODE_LENGTH}
+                maxLength={ROOM_CODE_INPUT_MAX_LENGTH}
                 placeholder="ABCDE"
                 onChange={(e) => setRecRoom(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
               />

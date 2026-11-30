@@ -93,6 +93,17 @@ export const MAX_PLAYERS = 4;
 
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sem I/O/0/1
 export const ROOM_CODE_LENGTH = 5;
+/** Hub (hub/games.json) usa 6; salas antigas têm 5. Geração segue 5, validação tolera 5|6. */
+export const ROOM_CODE_HUB_LENGTH = 6;
+export const ROOM_CODE_INPUT_MAX_LENGTH = 6;
+
+/** Aceita 5 (legado) ou 6 (Hub); alfabeto da sala, sem I/O/0/1. */
+export function isValidRoomCode(code: string): boolean {
+  const c = code.toUpperCase().trim();
+  if (c.length !== ROOM_CODE_LENGTH && c.length !== ROOM_CODE_HUB_LENGTH) return false;
+  for (const ch of c) if (!ROOM_CODE_ALPHABET.includes(ch)) return false;
+  return true;
+}
 export const RECOVERY_CODE_BYTES = 32; // entropia suficiente (256 bits)
 
 export const CHAT_MAX_LENGTH = 300;

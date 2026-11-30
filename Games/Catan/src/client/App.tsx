@@ -9,7 +9,7 @@ import { ConflictDialog, ReplacedDialog, RulesModal, SessionModal } from './game
 import Game from './screens/Game';
 import Home from './screens/Home';
 import Lobby from './screens/Lobby';
-import { clearActiveSession, buildResumeBindCommand, deactivateActiveSession, loadActiveSession, loadPrefs, parseHubParams, savePrefs, saveSession, type HubParams, type Prefs, type StoredSession } from './session';
+import { clearActiveSession, buildResumeBindCommand, deactivateActiveSession, loadActiveSession, loadPrefs, parseHubParams, savePrefs, saveSession, shouldHubAutoReady, type HubParams, type Prefs, type StoredSession } from './session';
 
 interface ToastItem {
   id: number;
@@ -144,6 +144,12 @@ function RealApp() {
   const runHubJoin = useCallback(
     async (socket: CatanSocket, params: HubParams) => {
       setHubError('');
+      // Expect do Hub: marca pronto automaticamente ao entrar (o start segue
+      // bloqueado no Lobby até o expect; fluxo direto sem Hub não marca nada).
+      const autoReady = async (): Promise<void> => {
+        if (!shouldHubAutoReady(params.expect)) return;
+        await emitLobbyCommand(socket, { type: 'set_ready', ready: true }).catch(() => {});
+      };
       try {
         // Reaproveita a sessão desta aba quando for da mesma sala (iframe recarregado).
         const stored = loadActiveSession();
@@ -157,6 +163,7 @@ function RealApp() {
           if (bound.ok && bound.session) {
             adoptSession(bound.session);
             setHubState('done');
+            void autoReady();
             return;
           }
         }
@@ -171,6 +178,7 @@ function RealApp() {
           if (created.ok && created.session) {
             adoptSession(created.session);
             setHubState('done');
+            void autoReady();
             return;
           }
           // Falha honesta, sem join cego: CODE_TAKEN indica colisão com outra
@@ -191,6 +199,7 @@ function RealApp() {
         if (joined.ok && joined.session) {
           adoptSession(joined.session);
           setHubState('done');
+          void autoReady();
           return;
         }
         if (!joined.ok && joined.error.code === 'ALREADY_STARTED') {

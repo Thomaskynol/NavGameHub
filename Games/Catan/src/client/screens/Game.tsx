@@ -24,7 +24,22 @@ import {
   YearOfPlentyModal,
 } from '../game/modals';
 
-type BuildMode = null | 'road' | 'settlement' | 'city' | 'free_road' | 'robber' | 'knight';
+export type BuildMode = null | 'road' | 'settlement' | 'city' | 'free_road' | 'robber' | 'knight';
+
+/** Modo cavaleiro ativo (escolha do hex do ladrão, carta ainda não consumida). */
+export function isKnightMode(mode: BuildMode): boolean {
+  return mode === 'knight';
+}
+
+/**
+ * Saída do modo de construção (botão/Esc): limpa o modo salvo o free_road,
+ * que continua até concluir as estradas gratuitas. Nunca consome carta —
+ * o consumo só ocorre no confirm (send de play_knight).
+ */
+export function cancelBuildMode(current: BuildMode): BuildMode {
+  if (current === 'free_road') return current;
+  return null;
+}
 
 /**
  * Barreira de highlights: o Board destaca/clica `legal.roadEdges` direto mesmo com
@@ -109,6 +124,22 @@ export default function Game({ mock = false }: { mock?: boolean }) {
   const [offerPreset, setOfferPreset] = useState<{ toPlayerId: PlayerId; give: Partial<Record<ResourceKind, number>>; want: Partial<Record<ResourceKind, number>> } | undefined>();
   const [reward, setReward] = useState<{ seq: number; gains: { resource: string; count: number }[] } | null>(null);
   const prodSeenRef = useRef<{ roll: number; res: Record<ResourceKind, number> } | null>(null);
+
+  // Saída do modo cavaleiro via Esc: fecha o picker de vítima primeiro,
+  // senão sai do modo sem consumir a carta (restaura as interações).
+  useEffect(() => {
+    if (buildMode !== 'knight') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (victimFor) setVictimFor(null);
+      else {
+        setSelected(null);
+        setBuildMode(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [buildMode, victimFor]);
 
   const geo = useMemo(() => (view ? getGeometry(view) : null), [view]);
   const legal = useMemo(
@@ -240,8 +271,7 @@ export default function Game({ mock = false }: { mock?: boolean }) {
 
   const cancelSelection = () => {
     setSelected(null);
-    if (buildMode === 'free_road') return; // continua no modo até concluir
-    setBuildMode(null);
+    setBuildMode((m) => cancelBuildMode(m));
   };
 
   const confirmSelection = async () => {
@@ -382,7 +412,7 @@ export default function Game({ mock = false }: { mock?: boolean }) {
           </button>
         </div>
 
-        {phaseInstruction && !selected && (
+        {phaseInstruction && !selected && !isKnightMode(buildMode) && (
           <div className="confirm-float" style={{ pointerEvents: 'none' }}>
             <span style={{ fontWeight: 700 }}>{phaseInstruction}</span>
           </div>
@@ -404,6 +434,15 @@ export default function Game({ mock = false }: { mock?: boolean }) {
             </button>
             <button type="button" className="btn btn-ghost" style={{ color: 'var(--ink)', borderColor: 'var(--parchment-shadow)' }} onClick={cancelSelection}>
               Cancelar
+            </button>
+          </div>
+        )}
+
+        {isKnightMode(buildMode) && !selected && !victimFor && (
+          <div className="confirm-float" role="region" aria-label="Cancelar cavaleiro">
+            <span style={{ fontWeight: 700 }}>{boardMode.label || 'Cavaleiro: escolha o hex'}</span>
+            <button type="button" className="btn btn-ghost" style={{ color: 'var(--ink)', borderColor: 'var(--parchment-shadow)' }} onClick={cancelSelection}>
+              Cancelar cavaleiro (Esc)
             </button>
           </div>
         )}
