@@ -1,7 +1,7 @@
-// Controle: mouse = DESEJO (bolinha ○, estável no mundo) nas 2 câmeras;
-// nariz PERSEGUE com w_max (shared/turn.js, servidor autoritativo).
-// FP (cockpit, padrão NetWars 1993): mesmo desejo/perseguição do TP, câmera
-//   rígida no nariz, A/D rolagem manual, W/S empuxo momentâneo, sem auto-nivelar.
+// Controle: TP usa mouse = DESEJO (bolinha ○, estável no mundo) e o nariz
+// PERSEGUE com w_max (shared/turn.js, servidor autoritativo).
+// FP (cockpit, padrão NetWars 1993): mouse GIRA A NAVE DIRETO por evento
+// (sem cursor, sem atraso), via applyMouseTurn de shared/orient.js.
 // TP (atrás, War Thunder): + bank automático (bank-to-turn), W/S = manete
 //   persistente, A/D = bank fino + leme.
 // ✛ central = PARA ONDE o tiro realmente vai (direção do nariz).
@@ -10,7 +10,7 @@ import {
   BANK_MAX, ROLL_CHASE, RUDDER_SPEED, THR_RATE,
   FP_RAD_PER_PX, MOUSE_PX_CLAMP,
 } from '../shared/constants.js';
-import { wrapPi } from '../shared/orient.js';
+import { wrapPi, quatFromEuler, eulerFromQuat, applyMouseTurn } from '../shared/orient.js';
 import { moveDesired, stepNose, cursorFromError, TP_DESIRED_SPREAD } from '../shared/turn.js';
 
 function wrapAngle(a) {
@@ -32,10 +32,9 @@ export function createInput(canvas, getSettings) {
   const st = {
     // real (nariz): enviado ao servidor, define para onde o tiro vai
     yaw: 0, pitch: 0, roll: 0,
-    // desejo (bolinha ○, estável no mundo): mouse move nas 2 câmeras; o
-    // nariz persegue com w_max (predição local = mesma função do servidor
-    // autoritativo). FP usa o mesmo desejo do TP (missão §3: bolinha +
-    // perseguição gradual); a diferença FP é a câmera rígida no nariz.
+    // desejo TP (bolinha ○, estável no mundo): mouse move em TP; o nariz
+    // persegue com w_max (predição local = mesma função do servidor
+    // autoritativo). FP gira direto e ignora o desejo (sample omite).
     dyaw: 0, dpitch: 0,
     // cursor virtual (screen-space, px a partir do centro): espelho do erro
     // desejo−nariz (só leitura p/ HUD/E2E; o ○ do HUD projeta o ponto mundo)
@@ -67,6 +66,7 @@ export function createInput(canvas, getSettings) {
   addEventListener('blur', () => { clearKeys(); recenter(); });
   document.addEventListener('pointerlockchange', () => {
     st.locked = document.pointerLockElement === canvas;
+    if (st.locked) clearTimeout(lockPointer._t); // lock real: cancela a graça do fallback
     if (!st.locked) { clearKeys(); recenter(); } // sem mira travada: para de virar
   });
   // sem lock o jogo continua jogável (mira livre, sem captura)
@@ -80,20 +80,39 @@ export function createInput(canvas, getSettings) {
     const g = (s.sensitivity ?? 1);
     const dx = clampPx(e.movementX);
     const dy = clampPx(e.movementY * (s.invertY ? -1 : 1));
-    // Mouse move o DESEJO (bolinha ○, estável no mundo) nas 2 câmeras:
+    // (TP: move o desejo; FP sai antes, direto no nariz — ver abaixo)
+    const k = FP_RAD_PER_PX * g;
+    if (mode === 'fp') {
+      // FP direto (NetWars 1993): gira o NARIZ por evento, sem cursor/atraso
+      // (quaternion local ⇒ correto com qualquer roll, como o cockpit).
+      const eu = eulerFromQuat(applyMouseTurn(quatFromEuler(st.yaw, st.pitch, st.roll), dx, dy, k));
+      st.yaw = eu.yaw; st.pitch = eu.pitch; // roll manual (A/D), intocado pelo mouse
+      st.dyaw = st.yaw; st.dpitch = st.pitch; st.cx = 0; st.cy = 0; // sem desejo pendente (troca p/ TP voa reto)
+      return;
+    }
+    // TP: mouse move o DESEJO (bolinha ○, estável no mundo):
     // dx>0/D vira à direita, dy>0 vira p/ baixo — mesmo ganho por pixel (k),
     // com Screen-relative pelo roll (War-Thunder mouse-aim, Lane B):
     // cursor-direita é direita DA TELA em qualquer bank. O nariz persegue
     // em update() com w_max (nunca teleporta); mouse parado = desejo fixo.
-    const k = FP_RAD_PER_PX * g;
     const d = moveDesired(st.dyaw, st.dpitch, dx, dy, k, st.roll);
     st.dyaw = d.yaw; st.dpitch = d.pitch;
   });
+  const LOCK_GRACE_MS = 500; // negação silenciosa (iframe/headless sem evento): vira mira livre
   function lockPointer() {
     if (document.pointerLockElement !== canvas) {
       try {
         const r = canvas.requestPointerLock();
         if (r && r.catch) r.catch(() => { st.freeAim = true; });
+        else if (!r) {
+          // sem promise = navegador ignorou silenciosamente: se o lock não
+          // vier na graça, o jogo segue jogável em mira livre (lock real cancela).
+          clearTimeout(lockPointer._t);
+          lockPointer._t = setTimeout(() => {
+            if (document.pointerLockElement !== canvas && st.active) st.freeAim = true;
+          }, LOCK_GRACE_MS);
+          if (lockPointer._t?.unref) lockPointer._t.unref();
+        }
       } catch { st.freeAim = true; }
     }
   }
@@ -156,15 +175,9 @@ export function createInput(canvas, getSettings) {
       const s = (keys.has('KeyS') || keys.has('ArrowDown')) ? 1 : 0;
       st.thr = clamp(st.thr + (w - s) * THR_RATE * dt, -0.6, 1);
     } else {
-      // FP: nariz persegue o DESEJO com w_max (predição local idêntica ao
-      // servidor autoritativo, que persegue o mesmo dyaw/dpitch do sample).
-      // Mouse parado = desejo fixo = converge e para (nada gira sozinho).
-      const n = stepNose(st.yaw, st.pitch, st.dyaw, st.dpitch, dt, TP_YAW_RATE, TP_PITCH_RATE);
-      st.yaw = n.yaw; st.pitch = n.pitch;
-      // Cursor ○ espelha o erro desejo−nariz NA TELA (só leitura; FP não tem
-      // auto-bank: A/D é rolagem manual, sem auto-nivelar).
-      const c = cursorFromError(st.yaw, st.pitch, st.dyaw, st.dpitch, cursorRadius(), TP_DESIRED_SPREAD, st.roll);
-      st.cx = c.cx; st.cy = c.cy;
+      // FP direto: o nariz já girou no evento (sem perseguição/cursor);
+      // aqui só a rolagem manual A/D (sem auto-nivelar).
+      st.cx = 0; st.cy = 0;
       st.roll = wrapAngle(st.roll + (a - d) * ROLL_SPEED * dt);
     }
   }
@@ -192,9 +205,8 @@ export function createInput(canvas, getSettings) {
         w = (keys.has('KeyW') || keys.has('ArrowUp')) ? 1 : 0;
         s = (keys.has('KeyS') || keys.has('ArrowDown')) ? 1 : 0;
       }
-      // desejo (bolinha ○): nariz persegue com w_max no servidor autoritativo
-      // (ramo dyaw existente, igual ao TP) — FP e TP enviam; o servidor ignora
-      // o nariz instantâneo e integra ao desejo (nunca teleporte).
+      // desejo TP (bolinha ○): nariz persegue com w_max no servidor autoritativo.
+      // FP direto: ausência de dyaw/dpitch = modo FP (servidor copia yaw/pitch); TP envia desejo e servidor persegue com w_max.
       const m = {
         t: 'input', seq: ++st.seq,
         w, s,
@@ -204,10 +216,10 @@ export function createInput(canvas, getSettings) {
         boost: boosting,
         w2: 0, swap: 0,
       };
-      // desejo (bolinha) + nariz predito: servidor persegue o desejo com
-      // w_max e ignora o nariz instantâneo (vale FP e TP).
-      m.dyaw = wrapPi(st.dyaw);
-      m.dpitch = wrapPi(st.dpitch);
+      if (mode === 'tp') {
+        m.dyaw = wrapPi(st.dyaw);
+        m.dpitch = wrapPi(st.dpitch);
+      }
       if (thr !== undefined) m.thr = thr;
       if (keys.has('KeyE')) st.missile = 1;
       if (st.missile) { m.w2 = 1; }

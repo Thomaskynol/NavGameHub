@@ -527,6 +527,7 @@ export class Room {
     const inp = raw && (raw._at === undefined || now - raw._at <= INPUT_STALE_MS) ? raw : null;
     let boosting = false;
     if (inp) {
+      // FP direto: ausência de dyaw/dpitch = modo FP (cópia instantânea); TP envia desejo e o nariz persegue com w_max.
       // TP (instructor): o mouse dita o DESEJO (dyaw/dpitch = bolinha ○);
       // o nariz PERSEGUE com w_max autoritativo (shared/turn.js) — a
       // orientação instantânea enviada (yaw/pitch) é IGNORADA neste modo

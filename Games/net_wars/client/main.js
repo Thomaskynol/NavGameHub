@@ -374,9 +374,12 @@ function loop() {
       if (pushOutOfObstacles(pred, pv)) { pred.vx = pv.x; pred.vy = pv.y; pred.vz = pv.z; }
     }
     wasAlive = alive;
+    // FP direto: sem desejo ○ (só TP publica dyaw/dpitch; HUD esconde o ○ sem eles)
+    const desY = camTp ? input.state.dyaw : undefined;
+    const desP = camTp ? input.state.dpitch : undefined;
     local = pred
-      ? { yaw: input.state.yaw, pitch: input.state.pitch, roll: input.state.roll, cx: input.state.cx, cy: input.state.cy, dyaw: input.state.dyaw, dpitch: input.state.dpitch, x: pred.x, y: pred.y, z: pred.z, snap: snapped }
-      : { yaw: input.state.yaw, pitch: input.state.pitch, roll: input.state.roll, cx: input.state.cx, cy: input.state.cy, dyaw: input.state.dyaw, dpitch: input.state.dpitch };
+      ? { yaw: input.state.yaw, pitch: input.state.pitch, roll: input.state.roll, cx: input.state.cx, cy: input.state.cy, dyaw: desY, dpitch: desP, x: pred.x, y: pred.y, z: pred.z, snap: snapped }
+      : { yaw: input.state.yaw, pitch: input.state.pitch, roll: input.state.roll, cx: input.state.cx, cy: input.state.cy, dyaw: desY, dpitch: desP };
   }
   const fx = { dt, thrust: thrusting ? 1 : 0, boost: boosting ? 1 : 0, roll: rollIn };
   if (latest) {
@@ -395,10 +398,10 @@ function loop() {
 // HUD das duas miras (screen-space, nunca somem):
 // ✛ central (fixa) = NARIZ = para onde o tiro REALMENTE vai (autoridade do
 // servidor atira ao longo do nariz; a câmera olha ao longo dele nas 2 câmeras).
-// ○ móvel = DESEJO = para onde você QUER ir (vale FP e TP): segure deslocado
+// ○ móvel (só TP) = DESEJO = para onde você QUER ir: segure deslocado
 // p/ virar, centralize p/ voar reto. Direita = direita, sempre (screen-relative
 // pelo roll). O nariz persegue o desejo com w_max — ○ chega antes, ✛ depois.
-// Em FP a câmera é rígida no nariz (cockpit); em TP é chase atrás/acima.
+// FP gira direto (sem ○). Em FP a câmera é rígida no nariz (cockpit); em TP é chase atrás/acima.
 function updateAimHud(local, s) {
   const aimEl = $('aim-cursor');
   const retEl = $('reticle');
@@ -418,10 +421,9 @@ function updateAimHud(local, s) {
   retEl.style.transform = 'translate(-50%,-50%)';
   const tp = settings.camMode === 'tp';
   const nose = { yaw: local.yaw, pitch: local.pitch };
-  // Bolinha ○ = DESEJO no mundo (estável com o mouse parado): ship +
+  // Bolinha ○ (só TP) = DESEJO no mundo (estável com o mouse parado): ship +
   // dir(desejo)·dist, com regras vazio/oculto/muito-perto (shared/turn.js).
-  // Vale FP e TP (mesmo desejo/perseguição w_max); fora-da-tela/atrás prende
-  // na borda (nunca some). ✛ central = NARIZ (tiro real).
+  // Fora-da-tela/atrás prende na borda (nunca some). ✛ central = NARIZ (tiro real).
   if (!input || !Number.isFinite(local.dyaw) || !Number.isFinite(local.dpitch)) {
     aimEl.style.display = 'none';
     aimDbg = { mode: tp ? 'tp' : 'fp', nose, ball: null, cursor: null, reticle: center() };
@@ -656,8 +658,13 @@ function wire() {
     // toast até o 1º snapshot — sem isso o START pulava silencioso e o host
     // entrava em playing local sem partida no servidor.
     if (!latest) { hud.toast('sincronizando com o servidor — aguarde o hangar…', 'bad'); return; }
-    // host inicia a partida no servidor (lobby → playing); os demais só entram na vista
+    // host inicia a partida no servidor (lobby → playing); não-host em lobby
+    // NÃO entra em partida fantasma: fica no hangar até o host iniciar.
     if (latest?.state === 'lobby' && myId != null && myId === latest?.hostId) conn?.start();
+    if (latest?.state === 'lobby' && !(myId != null && myId === latest?.hostId)) {
+      hud.toast('aguarde o host iniciar a partida…', '');
+      return;
+    }
     enterMatch();
   };
   $('l-copy').onclick = async () => {
@@ -698,7 +705,14 @@ function enterMatch() {
   // sem lock (permissão negada/iframe) o jogo segue jogável em mira livre —
   // mesmo fallback do input.js (P0-5: caminho de permissão auditado)
   const noLock = () => { try { if (input) input.state.freeAim = true; } catch {} };
-  try { const r = renderer.canvas.requestPointerLock(); if (r && r.catch) r.catch(noLock); } catch { noLock(); }
+  try {
+    const r = renderer.canvas.requestPointerLock();
+    if (r && r.catch) r.catch(noLock);
+    // negação silenciosa (sem promise/evento): mira livre após graça, sem quebrar lock real
+    else if (!r) setTimeout(() => {
+      try { if (document.pointerLockElement !== renderer.canvas && input) input.state.freeAim = true; } catch {}
+    }, 1500);
+  } catch { noLock(); }
 }
 
 function openPause() {
@@ -726,7 +740,7 @@ function updateCamLabels() {
   const tp = settings.camMode === 'tp';
   const hint = tp
     ? '✈ 3ª PESSOA WT · mouse move o ○ (desejo no mundo) · nariz persegue c/ limite · ✛ = TIRO (nariz) · ◆ = impacto previsto · W/S manete · A/D bank+leme · click rajada · E míssil · F arma · Tab/Esc'
-    : '🎥 1ª PESSOA cockpit · mouse move o ○ (desejo no mundo) · nariz persegue c/ limite · ✛ = TIRO (nariz) · ◆ = impacto previsto · W/S empuxo · A/D rolagem · click rajada · E míssil · F arma · Tab/Esc';
+    : '🎥 1ª PESSOA cockpit · mouse GIRA A NAVE direto (sem ○) · ✛ = TIRO (nariz) · ◆ = impacto previsto · W/S empuxo · A/D rolagem · click rajada · E míssil · F arma · Tab/Esc';
   const h = $('hint');
   if (h) h.textContent = hint;
   const cl = $('cam-label');
@@ -785,10 +799,10 @@ updateCamLabels();
 show(ui.menu);
 // gancho p/ verificação automatizada (CDP): leitura de snapshot/id + mira local
 // __nw.aim (contrato Lane N→R)
-// (Lane F2: FP e TP publicam ○ — mesmo desejo/perseguição w_max): { mode:'fp'|'tp',
-//   nose:{yaw,pitch}|null, ball:{x,y,z}|null (○ no mundo, vivo),
-//   cursor:{x,y}|null (○ em px, clamp borda), reticle:{x,y} (✛ central = nariz) }
-// — FP e TP publicam ○ (mesmo desejo/perseguição w_max); morto/espera →
+// (LOTE A: TP publica ○; FP gira direto e publica só ✛): { mode:'fp'|'tp',
+//   nose:{yaw,pitch}|null, ball:{x,y,z}|null (○ no mundo, vivo, só TP),
+//   cursor:{x,y}|null (○ em px, clamp borda, só TP), reticle:{x,y} (✛ central = nariz) }
+// — TP publica ○; FP publica só ✛ (direto, sem desejo); morto/espera →
 // tudo null + reticle no centro.
 window.__nw = { get snap() { return latest; }, get id() { return myId; }, get room() { return myRoom; }, get camMode() { return settings.camMode; }, get aim() { return aimDbg; }, get local() { return input ? { yaw: input.state.yaw, pitch: input.state.pitch, roll: input.state.roll, cx: input.state.cx, cy: input.state.cy, thr: input.state.thr, dyaw: input.state.dyaw, dpitch: input.state.dpitch } : null; }, get pred() { return pred ? { x: pred.x, y: pred.y, z: pred.z } : null; }, get cam() { return renderer?.camPos ? { x: renderer.camPos.x, y: renderer.camPos.y, z: renderer.camPos.z } : null; }, get camUp() { return renderer?.camUp || null; }, get shipUp() { return renderer?.shipUp || null; } };
 if (hp.hub) {

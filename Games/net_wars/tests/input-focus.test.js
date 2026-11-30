@@ -82,18 +82,19 @@ describe('P0-1 wrapAngle temporal (via update, sem input)', () => {
     assert.ok(Math.abs(input.state.roll) < Math.PI - 0.01, 'convergiu em direção a 0');
   });
 
-  it('FP mouse repetido: dx move o DESEJO (mesmo ganho do TP); nariz persegue no update', async () => {
+  it('FP mouse repetido: dx gira o NARIZ direto (mesmo ganho do TP); sem desejo pendente', async () => {
     settings.camMode = 'fp';
     globalThis.document.pointerLockElement = canvas;
     const input = await freshInput();
     input.state.freeAim = true;
     for (let i = 0; i < 30; i++) fireWin('mousemove', { movementX: 2, movementY: 0 });
-    // desejo move no evento (ganho idêntico ao TP); nariz fica (lag de w_max)
-    assert.ok(Math.abs(input.state.dpitch) < 1e-9, `pitch desejo=${input.state.dpitch}`);
-    assert.ok(Math.abs(input.state.dyaw - -30 * 2 * 0.0022) < 1e-9, `dyaw=${input.state.dyaw}`);
-    assert.equal(input.state.yaw, 0, 'nariz ainda não teleportou');
+    // nariz gira no evento (ganho idêntico ao TP); desejo sincronizado ao nariz
+    assert.ok(Math.abs(input.state.dpitch) < 1e-9, `pitch parado=${input.state.dpitch}`);
+    assert.ok(Math.abs(input.state.yaw - -30 * 2 * 0.0022) < 1e-9, `nariz direto yaw=${input.state.yaw}`);
+    assert.equal(input.state.dyaw, input.state.yaw, 'sem desejo pendente (troca p/ TP voa reto)');
+    const y = input.state.yaw;
     for (let i = 0; i < 30; i++) input.update();
-    assert.ok(input.state.yaw < 0 && input.state.yaw > input.state.dyaw, `persegue: yaw=${input.state.yaw}`);
+    assert.ok(Math.abs(input.state.yaw - y) < 1e-12, 'update sem input não gira sozinho');
   });
 
   it('troca FP/TP: ângulos sobrevivem, sem salto', async () => {

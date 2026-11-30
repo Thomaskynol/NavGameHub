@@ -107,7 +107,7 @@ describe('turn: marcas (regras documentadas)', () => {
   });
 });
 
-// ---- protocolo: desejo (FP e TP enviam; servidor persegue autoritativo) ----
+// ---- protocolo: desejo (só TP envia; FP direto omite e o servidor copia o nariz) ----
 describe('turn: protocolo dyaw/dpitch', () => {
   it('aceita desejo + rejeita lixo', () => {
     const good = { t: 'input', seq: 1, w: 0, s: 0, a: 0, d: 0, yaw: 0, pitch: 0, fire: 0, dyaw: 1.2, dpitch: -0.3 };
@@ -233,7 +233,7 @@ describe('turn: cliente TP prediz com o mesmo passo', () => {
     performance.now = origNow;
   });
 
-  it('FP: desejo no sample (perseguição autoritativa, como no TP)', async () => {
+  it('FP direto: mouse gira o nariz no evento; sample omite desejo (servidor copia)', async () => {
     settings.camMode = 'fp';
     const { createInput } = await import('../client/input.js');
     const input = createInput(canvas, () => settings);
@@ -241,12 +241,11 @@ describe('turn: cliente TP prediz com o mesmo passo', () => {
     input.state.freeAim = true;
     input.snapActual(0, 0, 0);
     fireWin('mousemove', { movementX: 200, movementY: 0 });
-    assert.ok(input.state.dyaw < 0, 'mouse move o desejo em FP');
-    assert.equal(input.state.yaw, 0, 'nariz não teleporta no evento');
-    input.update();
-    assert.ok(input.state.yaw < 0, 'nariz persegue no update (w_max)');
+    assert.ok(input.state.yaw < 0, `FP direto: nariz girou no evento (yaw=${input.state.yaw})`);
     const m = input.sample();
-    assert.ok(Number.isFinite(m.dyaw) && Number.isFinite(m.dpitch), 'FP envia desejo');
+    assert.equal(m.dyaw, undefined, 'FP omite dyaw (ausência = modo FP)');
+    assert.equal(m.dpitch, undefined, 'FP omite dpitch');
+    assert.ok(Math.abs(m.yaw - input.state.yaw) < 1e-12, 'FP envia o nariz direto');
     performance.now = origNow;
   });
 
