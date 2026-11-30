@@ -99,10 +99,15 @@ test('lote1-bug3: pveReset heal:true zera SÓ cura (dano/DPS reais preservados)'
   assert.equal(m.pve.healTotal, 0, 'heal:true zera cura');
   assert.equal(m.pve.dmgTotal, dmgAntes, 'heal:true NÃO arrasta dano junto');
   assert.equal(m.pve.dmgWindow.length, winAntes, 'DPS preservado no reset de cura');
+  // Segunda metade com cura NÃO-zero: sem heal deve zerar dano/DPS e PRESERVAR a cura
+  // (com healTotal 0 o assert abaixo não discriminaria limpeza indevida).
+  const rh2 = sim.healDummy(m, 'p1', 213, m.time);
+  assert.ok(rh2.ok && m.pve.healTotal > 0, 'cura semeada de novo antes do reset de dano');
+  const healAntes = m.pve.healTotal;
   sim.pveResetStats(m, false);
   assert.equal(m.pve.dmgTotal, 0, 'sem heal zera dano');
   assert.deepEqual(m.pve.dmgWindow, [], 'sem heal zera janela do DPS');
-  assert.equal(m.pve.healTotal, 0, 'cura segue zerada');
+  assert.equal(m.pve.healTotal, healAntes, 'sem heal PRESERVA a cura');
 });
 
 // ---------- BUG 4 ----------
