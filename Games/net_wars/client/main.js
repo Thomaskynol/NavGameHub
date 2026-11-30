@@ -237,6 +237,9 @@ function forwardOf(s) {
 // Predição local 60fps da nave própria (mesma convergência do servidor:
 // ACCEL/MAX_SPEED/BOOST_MULT). O snapshot (10Hz) só corrige divergência grande,
 // teleporte ou respawn — a câmera nunca usa posição de 10Hz direto.
+// Resync yaw/pitch: FP direto copia (limiar justo 0.35 rad) vs TP persegue a 1.8 rad/s (limiar largo 0.6 rad p/ lag 10Hz+rede); histerese 0.1 rad evita snap elástico a cada frame.
+const RESYNC_FP = 0.35, RESYNC_TP = 0.6, RESYNC_HYST = 0.1;
+let resyncHot = false;
 const PRED_SNAP_M = 15;
 let pred = null; // {x,y,z,vx,vy,vz} | null
 
@@ -342,15 +345,23 @@ function loop() {
   if (s && input && inMatch) {
     const alive = s.alive !== false && !s.waiting;
     rollIn = (input.down('KeyA') ? 1 : 0) - (input.down('KeyD') ? 1 : 0);
-    if (!wasAlive && alive) input.snapActual(s.yaw, s.pitch, s.roll || 0);
-    else if (Math.abs(wrapAngle(input.state.yaw - s.yaw)) > 2.5 || Math.abs(wrapAngle(input.state.pitch - s.pitch)) > 2.5) {
-      input.snapActual(s.yaw, s.pitch, s.roll || 0);
-    }
+    const yawD = Math.abs(wrapAngle(input.state.yaw - s.yaw));
+    const pitchD = Math.abs(wrapAngle(input.state.pitch - s.pitch));
+    const resyncLim = camTp ? RESYNC_TP : RESYNC_FP;
+    const snapHi = yawD > resyncLim || pitchD > resyncLim;
+    const stayHi = yawD > resyncLim - RESYNC_HYST || pitchD > resyncLim - RESYNC_HYST;
+    if (!wasAlive && alive) { input.snapActual(s.yaw, s.pitch, s.roll || 0); resyncHot = false; }
+    else if (!resyncHot && snapHi) {
+      resyncHot = true;
+      const keepRoll = input.state.roll; // roll fluido: só teleporte/respawn puxa do snapshot
+      input.snapActual(s.yaw, s.pitch, keepRoll);
+    } else if (resyncHot && !stayHi) resyncHot = false;
     let snapped = false;
     if (!alive) pred = null;
     else if (!pred || !wasAlive || Math.hypot(s.x - pred.x, s.y - pred.y, s.z - pred.z) > PRED_SNAP_M) {
       pred = { x: s.x, y: s.y, z: s.z, vx: 0, vy: 0, vz: 0 };
       snapped = true;
+      input.state.roll = s.roll || 0; // teleporte/respawn: único ponto que ressincroniza roll
     } else {
       const cp = Math.cos(input.state.pitch);
       const fx0 = -Math.sin(input.state.yaw) * cp;
