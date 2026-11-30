@@ -212,7 +212,10 @@ export function OfferTradeModal({
   const giveTotal = RESOURCE_KINDS.reduce((a, k) => a + give[k], 0);
   const wantTotal = RESOURCE_KINDS.reduce((a, k) => a + want[k], 0);
   const withinHand = RESOURCE_KINDS.every((k) => give[k] <= view.you.resources[k]);
-  const ok = !!target && giveTotal > 0 && wantTotal > 0 && withinHand && giveTotal <= 10 && wantTotal <= 10;
+  // Contra-oferta (preset): destino é sempre o proponente original — o servidor ignora outro valor.
+  const fixedTarget = preset ? view.players.find((p) => p.id === preset.toPlayerId) : undefined;
+  const effectiveTarget = preset ? preset.toPlayerId : target;
+  const ok = !!effectiveTarget && giveTotal > 0 && wantTotal > 0 && withinHand && giveTotal <= 10 && wantTotal <= 10;
 
   const set = (side: 'give' | 'want', k: ResourceKind, v: number) => {
     const upd = side === 'give' ? setGive : setWant;
@@ -235,23 +238,29 @@ export function OfferTradeModal({
               if (give[k] > 0) g[k] = give[k];
               if (want[k] > 0) w[k] = want[k];
             }
-            onConfirm(target, g, w);
+            onConfirm(effectiveTarget, g, w);
           }}>
             Enviar {preset ? 'contra-oferta' : 'proposta'}
           </button>
         </>
       }
     >
-      <div className="field">
-        <label htmlFor="trade-to">Para quem</label>
-        <select id="trade-to" className="input" value={target} onChange={(e) => setTarget(e.target.value)}>
-          {others.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      </div>
+      {preset ? (
+        <p className="small" style={{ margin: 0 }}>
+          Para: <b>{fixedTarget?.name ?? preset.toPlayerId}</b>
+        </p>
+      ) : (
+        <div className="field">
+          <label htmlFor="trade-to">Para quem</label>
+          <select id="trade-to" className="input" value={target} onChange={(e) => setTarget(e.target.value)}>
+            {others.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="col">
         <b>Você entrega</b>
         {RESOURCE_KINDS.map((k) => (
