@@ -31,11 +31,15 @@ import {
   roadEdgeIndex,
   setupVertexIndex,
   splitDice,
+  trackPageErrors,
   vertexTargetList,
   waitForTurn,
 } from './helpers';
 
 const NAMES = ['Ana', 'Bia', 'Caio'] as const;
+
+/** Pageerrors acumulados dos contextos (fluxo deve terminar com zero). */
+const pageErrors: string[] = [];
 
 let ctx1: BrowserContext;
 const p: Record<(typeof NAMES)[number], Page> = { Ana: null as unknown as Page, Bia: null as unknown as Page, Caio: null as unknown as Page };
@@ -64,6 +68,7 @@ test.describe.serial('Catan E2E', () => {
 
     // Page1 cria sala e anota código + recovery (via botão de copiar da UI).
     p.Ana = await openPage(ctx1);
+    trackPageErrors(p.Ana, pageErrors);
     await expect(p.Ana.getByRole('heading', { name: 'Catan Deluxe' })).toBeVisible();
     await p.Ana.screenshot({ path: 'screenshots/home.png' });
     await p.Ana.getByLabel('Seu apelido').fill('Ana');
@@ -86,6 +91,7 @@ test.describe.serial('Catan E2E', () => {
     ];
     for (const [name, count] of joiners) {
       p[name] = await openPage(ctx1);
+      trackPageErrors(p[name], pageErrors);
       await p[name].getByLabel('Seu apelido').fill(name);
       await p[name].getByRole('button', { name: 'Entrar com código' }).click();
       await p[name].locator('#code').fill(roomCode);
@@ -270,8 +276,9 @@ test.describe.serial('Catan E2E', () => {
     await expect(modal).toBeVisible();
     await modal.getByRole('radiogroup', { name: 'Recurso entregue' }).locator('button').nth(resourceIndexForModal(trade.give)).click();
     await modal.getByRole('radiogroup', { name: 'Recurso recebido' }).locator('button').nth(resourceIndexForModal(trade.want)).click();
-    await expect(modal.getByRole('button', { name: `Trocar ${trade.rate}:1` })).toBeEnabled();
-    await modal.getByRole('button', { name: `Trocar ${trade.rate}:1` }).click();
+    // Contrato LOTE 4 (multilote): o Confirm mostra o total agregado (lote único = rate:1).
+    await expect(modal.getByRole('button', { name: `Trocar (${trade.rate}:1)` })).toBeEnabled();
+    await modal.getByRole('button', { name: `Trocar (${trade.rate}:1)` }).click();
     await expect(modal).toBeHidden();
     await expect(tgt.locator('.hist-line').filter({ hasText: 'trocou no banco' })).toBeVisible();
     await expect(p.Ana.locator('.hist-line').filter({ hasText: 'trocou no banco' })).toBeVisible();
@@ -398,6 +405,18 @@ test.describe.serial('Catan E2E', () => {
       await expect(p[name].locator('.result-scores .result-row')).toHaveCount(3);
     }
     await p.Ana.screenshot({ path: 'screenshots/resultado.png' });
+
+    // ---- Rematch: anfitrião reinicia na mesma sala; as 3 abas voltam ao setup ----
+    await p.Ana.getByRole('button', { name: 'Nova partida com o grupo' }).click();
+    for (const name of NAMES) {
+      await expect(resultHeading(p[name])).toBeHidden();
+      await expect(p[name].getByRole('img', { name: 'Tabuleiro de Catan' })).toBeVisible();
+      await expect(p[name].locator('g.board-hex')).toHaveCount(19);
+      await p[name].getByText('Coloque um assentamento').first().waitFor();
+      await expect(p[name].locator('.pcard')).toHaveCount(3);
+    }
+    await p.Ana.screenshot({ path: 'screenshots/rematch.png' });
+    expect(pageErrors, `pageerrors no fluxo principal: ${JSON.stringify(pageErrors)}`).toEqual([]);
   });
 
   test('3. Sessão em outro contexto: conflito de resume, takeover e reload', async ({ browser }, testInfo) => {
@@ -408,6 +427,8 @@ test.describe.serial('Catan E2E', () => {
       await prepareContext(ctx);
       const pA = await openPage(ctx);
       const pB = await openPage(ctx);
+      trackPageErrors(pA, pageErrors);
+      trackPageErrors(pB, pageErrors);
 
       await pA.getByLabel('Seu apelido').fill('Davi');
       await pA.getByRole('button', { name: 'Criar sala' }).click();
@@ -439,6 +460,7 @@ test.describe.serial('Catan E2E', () => {
       }
       await expect(pB.getByText('Jogadores (1/4)')).toBeVisible();
       await expect(pB.locator('.code-big')).toHaveText(code);
+      expect(pageErrors, `pageerrors no conflito/takeover: ${JSON.stringify(pageErrors)}`).toEqual([]);
     } finally {
       await ctx.close();
     }
@@ -451,6 +473,8 @@ test.describe.serial('Catan E2E', () => {
       await prepareContext(ctx);
       const q1 = await openPage(ctx);
       const q2 = await openPage(ctx);
+      trackPageErrors(q1, pageErrors);
+      trackPageErrors(q2, pageErrors);
 
       await q1.getByLabel('Seu apelido').fill('Fio');
       await q1.getByRole('button', { name: 'Criar sala' }).click();
@@ -468,9 +492,11 @@ test.describe.serial('Catan E2E', () => {
       await q2.getByRole('button', { name: 'Enviar' }).click();
       await expect(q1.locator('.chat-log').filter({ hasText: 'ola da outra aba' })).toBeVisible();
       await expect(q2.locator('.chat-log').filter({ hasText: 'ola da outra aba' })).toBeVisible();
+      expect(pageErrors, `pageerrors no fluxo robustez: ${JSON.stringify(pageErrors)}`).toEqual([]);
 
       // Código de sala inexistente → toast amigável.
       const q3 = await openPage(ctx);
+      trackPageErrors(q3, pageErrors);
       await q3.getByLabel('Seu apelido').fill('Ze');
       await q3.getByRole('button', { name: 'Entrar com código' }).click();
       await q3.locator('#code').fill('ZZZZZ');

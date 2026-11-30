@@ -369,6 +369,11 @@ export function resourceIndexForModal(r: ResourceKind): number {
   return resIndex(r);
 }
 
+/** Coleta pageerrors (exceção JS não tratada no browser) para assert de zero-erro. */
+export function trackPageErrors(page: Page, sink: string[]): void {
+  page.on('pageerror', (err) => sink.push(`${page.url()} :: ${err instanceof Error ? err.message : String(err)}`));
+}
+
 // ---------- descarte do 7 ----------
 
 function discardDialog(page: Page): Locator {

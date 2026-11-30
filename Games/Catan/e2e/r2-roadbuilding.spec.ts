@@ -195,8 +195,8 @@ test.describe.serial('R2 Construcao de Estradas no navegador', () => {
       await expect(modal).toBeVisible();
       await modal.getByRole('radiogroup', { name: 'Recurso entregue' }).locator('button').nth(resourceIndexForModal(give)).click();
       await modal.getByRole('radiogroup', { name: 'Recurso recebido' }).locator('button').nth(resourceIndexForModal(missing)).click();
-      await expect(modal.getByRole('button', { name: `Trocar ${rate}:1` })).toBeEnabled();
-      await modal.getByRole('button', { name: `Trocar ${rate}:1` }).click();
+      await expect(modal.getByRole('button', { name: `Trocar (${rate}:1)` })).toBeEnabled();
+      await modal.getByRole('button', { name: `Trocar (${rate}:1)` }).click();
       await expect(modal).toBeHidden();
       return true;
     }
@@ -326,28 +326,30 @@ test.describe.serial('R2 Construcao de Estradas no navegador', () => {
     expect(list1).not.toContain(list[0]);
   });
 
-  test('4. reload no meio da fase e 2a estrada conclui', async ({}, testInfo) => {
+  test('4. reload no meio da fase: queda avança sem fantasma, sessão retoma e Bia joga', async ({}, testInfo) => {
     testInfo.setTimeout(180_000);
     const roadsBefore = (await getView(pAna)).board.roads.length;
     await pAna.reload();
     await expect(pAna.getByRole('img', { name: 'Tabuleiro de Catan' })).toBeVisible();
-    // PROVA-2: fase + pendência com dono sobrevivem ao reload (sessão retoma) e os
-    // alvos voltam sem reentrar em modo nenhum.
-    await expect.poll(() => phaseText(pAna)).toBe(R2_FREE_ROAD_PHASE);
-    await expect(pAna.locator('.turn-hint').filter({ hasText: 'Restam 1' }).first()).toBeVisible();
-    const list = await expectFreeRoadDom(pAna);
-    await pAna.locator('line.hit-edge').nth(0).click({ force: true });
-    await expect(pAna.getByRole('button', { name: 'Confirmar jogada' })).toBeVisible();
-    await pAna.getByRole('button', { name: 'Confirmar jogada' }).click();
-
-    // Volta à fase de origem (pre_roll): sem pendência, +2 estradas no total.
+    // Contrato leave-skip/LOTE 1: a queda do dono do turno avança o jogo (sem
+    // fantasma) — a pendência free-road é encerrada e a vez passa a Bia. O reload
+    // NÃO preserva fase/pendência; a sessão retoma e o grupo segue jogando.
+    await expect.poll(() => actorName(pAna)).toBe(BIA);
     await expect.poll(() => phaseText(pAna)).toBe(PRE_ROLL);
     const view = await getView(pAna);
     expect(view.pending).toBeNull();
-    expect(view.board.roads.length).toBe(roadsBefore + 1);
-    expect(view.board.roads.filter((r) => r.playerId === view.you.id).length).toBeGreaterThanOrEqual(4);
-    roadsAfterTwo = view.board.roads.length;
-    expect(list.length).toBeGreaterThanOrEqual(1);
+    // Estrada gratuita já colocada permanece; sem duplicar jogador/membro.
+    expect(view.board.roads.length).toBe(roadsBefore);
+    expect(view.players.map((p) => p.name).sort()).toEqual([...R2_NAMES].sort());
+    // Bia joga normalmente (dados) e encerra — a mesa segue sem travar.
+    await waitForTurn(pBia, BIA, PRE_ROLL);
+    const pass = await emitHook(pBia, { type: 'force_next_dice', d1: 2, d2: 2 });
+    expect(pass.ok, JSON.stringify(pass.error)).toBe(true);
+    await pBia.getByRole('button', { name: 'Rolar dados' }).click();
+    await expect.poll(() => phaseText(pBia)).toBe(ACTION_PHASE);
+    await pBia.getByRole('button', { name: 'Fim de turno' }).click();
+    await waitForTurn(pAna, ANA, PRE_ROLL);
+    roadsAfterTwo = (await getView(pAna)).board.roads.length;
   });
 
   test('5. finish antecipado com a 2a carta volta a origem sem colocar', async ({}, testInfo) => {

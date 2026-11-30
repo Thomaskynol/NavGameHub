@@ -45,6 +45,21 @@ function expectedGain(view: GameView, total: number): Partial<Record<ResourceKin
   return out;
 }
 
+/** Número producente adjacente a uma cidade do próprio jogador (cobre a dobra ×2). */
+function cityTotal(view: GameView): number {
+  const geo = buildIslandGeometry(view.board.hexes);
+  const byId = new Map(view.board.hexes.map((h) => [h.id, h]));
+  const cities = view.board.buildings.filter((b) => b.playerId === view.you.id && b.kind === 'city');
+  if (cities.length === 0) throw new Error('mock sem cidade do jogador');
+  for (const c of cities) {
+    for (const hid of geo.vertices.get(c.vertexId)?.hexes ?? []) {
+      const t = byId.get(hid);
+      if (t && t.number != null && t.id !== view.board.robberHexId && t.terrain !== 'desert') return t.number;
+    }
+  }
+  throw new Error('cidade sem hex producente adjacente');
+}
+
 /** Um total que produz algo para o jogador do mock (ladrão fora). */
 function productiveTotal(view: GameView): number {
   const geo = buildIslandGeometry(view.board.hexes);
@@ -61,8 +76,16 @@ function productiveTotal(view: GameView): number {
 
 describe('mock: producao no roll_dice', () => {
   it('roll do numero adjacente entrega recursos (cidade dobra)', () => {
-    const view = createMockView();
-    const total = productiveTotal(view);
+    const base = createMockView();
+    // O mock base só dá assentamentos ao jogador (a cidade é de outro):
+    // promove o 1º assentamento próprio a cidade para a dobra ×2 ser exercitada.
+    const mine = base.board.buildings.find((b) => b.playerId === base.you.id)!;
+    expect(mine).toBeDefined();
+    const view: GameView = {
+      ...base,
+      board: { ...base.board, buildings: base.board.buildings.map((b) => (b === mine ? { ...b, kind: 'city' as const } : b)) },
+    };
+    const total = cityTotal(view);
     const [d1, d2] = diceFor(total);
     stubDice(d1, d2);
     const before = { ...view.you.resources };
@@ -73,6 +96,16 @@ describe('mock: producao no roll_dice', () => {
     for (const [kind, n] of Object.entries(want)) {
       expect(next.you.resources[kind as ResourceKind]).toBe(before[kind as ResourceKind] + (n as number));
     }
+    // Dobra explícita da cidade: o recurso do hex da cidade rende ≥2 (teto do banco).
+    const geo = buildIslandGeometry(view.board.hexes);
+    const city = view.board.buildings.find((b) => b.playerId === view.you.id && b.kind === 'city')!;
+    const cityHex = view.board.hexes.find(
+      (h) => h.number === total && (geo.vertices.get(city.vertexId)?.hexes ?? []).includes(h.id) && h.terrain !== 'desert',
+    )!;
+    expect(cityHex).toBeDefined();
+    const kinds: Record<string, ResourceKind> = { hills: 'brick', forest: 'lumber', pasture: 'wool', fields: 'grain', mountains: 'ore' };
+    const ck = kinds[cityHex.terrain];
+    expect(want[ck] ?? 0).toBeGreaterThanOrEqual(Math.min(2, view.bankCounts[ck]));
   });
 
   it('ladrao no hex bloqueia a producao dele', () => {

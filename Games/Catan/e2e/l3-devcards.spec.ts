@@ -138,8 +138,8 @@ async function bankTradeForTrio(page: Page): Promise<boolean> {
   await expect(modal).toBeVisible();
   await modal.getByRole('radiogroup', { name: 'Recurso entregue' }).locator('button').nth(resourceIndexForModal(give)).click();
   await modal.getByRole('radiogroup', { name: 'Recurso recebido' }).locator('button').nth(resourceIndexForModal(missing)).click();
-  await expect(modal.getByRole('button', { name: `Trocar ${rate}:1` })).toBeEnabled();
-  await modal.getByRole('button', { name: `Trocar ${rate}:1` }).click();
+  await expect(modal.getByRole('button', { name: `Trocar (${rate}:1)` })).toBeEnabled();
+  await modal.getByRole('button', { name: `Trocar (${rate}:1)` }).click();
   await expect(modal).toBeHidden();
   return true;
 }
@@ -441,8 +441,12 @@ test.describe.serial('L3 dev cards no navegador', () => {
     expect(await devButtons(pAna)).toEqual(['btn-dev-knight', 'btn-dev-monopoly']);
 
     // Joga o Cavaleiro ANTIGO pela UI (hexes do cavaleiro valem em action).
+    // Contrato LOTE 3 (knight cancel): em modo cavaleiro o hint some e o
+    // confirm-float mostra o alvo + botão de cancelar (sem consumir a carta).
     await pAna.getByRole('button', { name: 'Cavaleiro', exact: true }).click();
-    await expect(pAna.getByText('Cavaleiro: escolha o hex do ladrão.')).toBeVisible();
+    await expect(pAna.getByRole('region', { name: 'Cancelar cavaleiro' })).toBeVisible();
+    await expect(pAna.getByText('Cavaleiro: escolha o hex', { exact: true })).toBeVisible();
+    await expect(pAna.getByRole('button', { name: 'Cancelar cavaleiro (Esc)' })).toBeVisible();
     const kv = await getView(pAna);
     const kgeo = getGeometry(kv);
     const kHexes = legalKnightHexes(kv, kv.you.id);

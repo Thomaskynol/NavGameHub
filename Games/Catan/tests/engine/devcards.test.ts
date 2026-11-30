@@ -179,6 +179,17 @@ describe('cartas de desenvolvimento', () => {
     );
   });
 
+  it('fartura: par igual [A,A] empilha 2 do mesmo recurso (LOTE 4)', () => {
+    let s = devScenario();
+    s.players.find((p) => p.id === 'p0')!.devCards.push({ id: 'y', kind: 'yearOfPlenty' });
+    s = act(s, { type: 'play_year_of_plenty', resources: ['grain', 'grain'] }, makeRng('x'));
+    const p0 = s.players.find((p) => p.id === 'p0')!;
+    expect(p0.resources.grain).toBe(2);
+    expect(s.bank.grain).toBe(17);
+    expect(p0.devCards.length).toBe(0);
+    expect(s.phase).toBe('action');
+  });
+
   it('comprar a VP final vence na hora', () => {
     const s = devScenario();
     //9 pontos públicos: 4 cidades + 1 assentamento
