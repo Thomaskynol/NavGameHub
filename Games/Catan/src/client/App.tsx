@@ -4,7 +4,7 @@ import type { GameCommand, GameView, LobbyCommand, SessionPayload } from '../sha
 import { AppCtx, type AppApi, type ConflictInfo, type Screen, type ToastKind } from './appContext';
 import { playSfx, setAudioPrefs, unlockAudio } from './audio';
 import { errorText } from './errors';
-import { createSocket, emitGameCommand, emitLobbyCommand, type CatanSocket, type LobbyResult } from './net';
+import { createSocket, emitGameCommand, emitLobbyCommand, newRequestId, type CatanSocket, type LobbyResult } from './net';
 import { ConflictDialog, ReplacedDialog, RulesModal, SessionModal } from './game/modals';
 import Game from './screens/Game';
 import Home from './screens/Home';
@@ -241,8 +241,13 @@ function RealApp() {
         toast('error', 'Sem conexão com o servidor.');
         return false;
       }
+      // Um requestId por ação do usuário: estável nos reenvios automáticos
+      // (timeout/STALE) deste comando; nova ação => novo id (sem reaproveitar).
+      // O retry automático mora em emitGameCommand (1x transporte + 1x STALE
+      // com a versão nova do servidor); aqui só resta a falha terminal.
+      const requestId = newRequestId();
       try {
-        const res = await emitGameCommand(socket, payload, viewRef.current?.version);
+        const res = await emitGameCommand(socket, payload, viewRef.current?.version, { requestId });
         if (res.ok) return true;
         toast('error', errorText(res.error));
         return false;

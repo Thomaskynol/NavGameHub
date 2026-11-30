@@ -326,6 +326,11 @@ async function handleLobby(ctx: AppContext, socket: AppSocket, raw: unknown, ack
       let code: string;
       const requested = payload.roomCode?.toUpperCase().trim();
       const hubToken = (payload.hubToken ?? '').trim();
+      // Fila do lobby: create na mesma fila das mutações da sala (mesma chave
+      // do join). Capacidade, cor e fase checados atomicamente com a inserção;
+      // auto (sem código) usa uma chave global só da geração de código.
+      const lobbyKey = requested ? requested : '__lobby_create__';
+      await enqueue(ctx, lobbyKey, () => {
       if (requested) {
         const existing = ctx.store.getOpenRoom(requested);
         if (existing) {
@@ -501,6 +506,8 @@ async function handleLobby(ctx: AppContext, socket: AppSocket, raw: unknown, ack
       broadcastRoom(ctx, room);
       ack({ ok: true, session: sessionPayload(room, member, recoveryCode), view: null });
       return;
+      }); // fim da fila do lobby (create_room)
+      return;
     }
     case 'join_room': {
       if (!checkLobbyRate(socket, 'join')) {
@@ -511,6 +518,9 @@ async function handleLobby(ctx: AppContext, socket: AppSocket, raw: unknown, ack
         ack({ ok: false, requestId: env.requestId, error: engineError(ERROR_CODES.ALREADY_IN_ROOM, 'Saia da sala atual antes de entrar em outra.') });
         return;
       }
+      // Fila do lobby: capacidade/cor/fase checados atomicamente com a inserção,
+      // na mesma fila de start_game e das demais mutações da sala.
+      await enqueue(ctx, payload.code, () => {
       const room = ctx.store.getOpenRoom(payload.code);
       if (!room) {
         ack({ ok: false, requestId: env.requestId, error: engineError(ERROR_CODES.ROOM_NOT_FOUND, 'Sala não encontrada.') });
@@ -571,8 +581,12 @@ async function handleLobby(ctx: AppContext, socket: AppSocket, raw: unknown, ack
       broadcastRoom(ctx, room);
       ack({ ok: true, session: sessionPayload(room, member, recoveryCode), view: null });
       return;
+      }); // fim da fila do lobby (join_room)
+      return;
     }
     case 'bind_session': {
+      // Fila do lobby: bind serializado com join/leave/kick/start da mesma sala.
+      await enqueue(ctx, payload.code, () => {
       const room = ctx.store.getOpenRoom(payload.code);
       if (!room) {
         ack({ ok: false, requestId: env.requestId, error: engineError(ERROR_CODES.ROOM_NOT_FOUND, 'Sala não encontrada.') });
@@ -604,6 +618,8 @@ async function handleLobby(ctx: AppContext, socket: AppSocket, raw: unknown, ack
       // (o cliente descarta ack.view e depende do evento `state`).
       broadcastRoom(ctx, room);
       ack({ ok: true, session: sessionPayload(room, member, payload.recoveryCode), view: buildRoomView(ctx.engine, room, member.playerId) });
+      return;
+      }); // fim da fila do lobby (bind_session)
       return;
     }
     default: {
