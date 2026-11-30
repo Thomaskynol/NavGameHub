@@ -203,7 +203,9 @@ test('4.6-bloodlust: cura 30% do dano direto, cap 120/acerto, sem +50 flat', () 
   sim.basicAttack(m, 'p1', 'p2');
   const dealt = d0 - m.players.get('p2').hp;
   const healed = s.hp - hpA;
-  assert.ok(dealt < 150, `sem +50 flat por AA (dano ${dealt})`);
+  // Sem +50 flat: base determinística 41 (98 ×1,2 jaqueta, mitigado por 188
+  // armor do alvo); flat pós-mitigação daria ~91, pré-mitigação ~62.
+  assert.ok(dealt <= 50, `sem +50 flat por AA (dano ${dealt})`);
   assert.ok(healed > 0 && healed <= 120, `cura 30% cap 120 (curou ${healed} de ${dealt})`);
   // dano direto via skill também cura 30% com cap 120 (pré-fix: bloodlust só no AA)
   s.hp = s.maxHp - 500;

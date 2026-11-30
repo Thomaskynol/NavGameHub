@@ -61,23 +61,54 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check('barra mostra custo/CD', barraTitles.some((t) => /en · CD/.test(t)), barraTitles.join(' | ').slice(0, 160));
 
   // ativação por teclado Q/W/E + 4/5/6, Esc cancela, e por clique
+  // acks lidos do ackLog por crescimento (lastAck tem só getter: atribuir
+  // null é no-op; slot+action do ack novo amarram causalidade ao envio atual)
+  const ackCount = () => A.evaluate(() => window.__prpg.ackLog.length);
+  const lastSkillAck = () => A.evaluate(() => { const l = window.__prpg.ackLog; return l.length ? l[l.length - 1] : null; });
   for (const [tecla, slot] of [['q', 'Q'], ['w', 'W'], ['e', 'E'], ['4', 'HEAD'], ['5', 'CHEST'], ['6', 'BOOTS']]) {
+    const n0 = await ackCount();
     await A.keyboard.press(tecla);
     await sleep(300);
     const mira = await A.textContent('#mira-info');
     const vis = await A.locator('#mira-info:not(.oculto)').count();
     // self skills aplicam direto (sem mira); demais armam mira
     if (vis === 1) check(`tecla ${tecla} arma ${slot} ou aplica`, new RegExp(slot).test(mira), mira.slice(0, 80));
-    else check(`tecla ${tecla} (${slot} self aplicou direto)`, true, 'sem mira = self');
+    else {
+      // self aplicou direto: um ack NOVO do servidor (action+slot+ok)
+      const cresceu = await A.waitForFunction((n) => window.__prpg.ackLog.length > n, n0, { timeout: 3000 }).then(() => true).catch(() => false);
+      const ack = cresceu ? await lastSkillAck() : null;
+      check(`tecla ${tecla} (${slot} self aplicou direto)`, !!ack && ack.action === 'skill' && ack.ok === true && String(ack.slot).toUpperCase() === slot, JSON.stringify(ack && { action: ack.action, ok: ack.ok, slot: ack.slot }));
+    }
     await A.keyboard.press('Escape');
     await sleep(200);
   }
   check('Esc cancela mira', await A.locator('#mira-info.oculto').count() === 1);
-  // clique na carta HEAD também arma mira (ou aplica se self)
-  await A.click('#barra-skills .tile[data-slot="HEAD"]');
-  await sleep(300);
+  // clique na carta HEAD: mira, self-apply com ack, ou bloqueio honesto de CD.
+  // (HEAD/CHEST foram usados acima; shield CD 25s → recarga é o esperado.)
+  // Clique despachado no tile atual: a barra re-renderiza a cada snapshot
+  // (~10Hz) e o clique de mouse cai entre nós (down/up em elementos distintos,
+  // sem evento) — dispatch chama o mesmo onclick pelo protocolo real.
+  // Toasts somem no próximo snapshot (render limpa #toast ao entrar em jogo
+  // e a cada estado): observa transições via MutationObserver, não leitura
+  // pontual.
+  const nH = await ackCount();
+  await A.evaluate(() => {
+    window.__toasts = [];
+    new MutationObserver(() => window.__toasts.push(document.getElementById('toast').textContent))
+      .observe(document.getElementById('toast'), { childList: true, characterData: true, subtree: true });
+    document.querySelector('#barra-skills .tile[data-slot="HEAD"]').click();
+  });
+  await sleep(400);
   const miraHead = await A.locator('#mira-info:not(.oculto)').count();
-  check('clique na carta HEAD ativa (mira ou self)', true, `miraVis=${miraHead}`);
+  if (miraHead === 1) {
+    const miraH = await A.textContent('#mira-info');
+    check('clique na carta HEAD arma mira', /HEAD/.test(miraH), miraH.slice(0, 80));
+  } else {
+    const ackH = (await ackCount()) > nH ? await lastSkillAck() : null;
+    const toastsH = await A.evaluate(() => window.__toasts || []);
+    const aplicou = !!ackH && ackH.action === 'skill' && ackH.ok === true && String(ackH.slot).toUpperCase() === 'HEAD';
+    check('clique na carta HEAD tem efeito (self-apply ou CD)', aplicou || toastsH.some((t) => /recarga/i.test(t)), `mira=0 ack=${JSON.stringify(ackH && { ok: ackH.ok, slot: ackH.slot })} toasts=${JSON.stringify(toastsH).slice(0, 80)}`);
+  }
   await A.keyboard.press('Escape');
 
   // mover via clique no canvas → efeito autoritativo observado pelo bot
@@ -94,14 +125,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
   check('clique UI moveu (autoridade viu)', andou > 1, `andou ${andou.toFixed(1)}m`);
   // bot bate no browser → barra do browser mostra dano (efeito no outro cliente)
-  const hpDom0 = await A.$eval('#lista-combate', (el) => el.textContent);
+  // marcador real: largura da barra de HP da fileira do jogador cai (texto da
+  // lista muda por qualquer motivo — kills, alvo, efeitos — e nada prova)
+  const barW = () => A.$eval('#lista-combate .fileira.eu .fbar.hp i', (el) => parseFloat(el.style.width));
+  const wDom0 = await barW();
   // aproxima bot e ataca até dano (spawns opostos distam ~84m a 6u/s:
   // orçamento folgado p/ travessia + combate, sem mudar a asserção)
   const hpB0 = B.other('UI-FFA1').hp;
   for (let i = 0; i < 120; i++) {
     const me = B.me(), tgt = B.other('UI-FFA1');
     if (!me || !tgt) { await sleep(300); continue; }
-    if ((B.last.pve === undefined) && tgt.hp < hpB0) break;
+    if (tgt.hp < hpB0) break;
     if (Math.hypot(me.x - tgt.x, me.y - tgt.y) > 2.2) B.send({ type: 'move', x: +(tgt.x + 1.2).toFixed(1), y: +tgt.y.toFixed(1) });
     else { B.send({ type: 'attack', target: tgt.id }); if (me.cd && me.cd.q === 0) B.send({ type: 'skill', slot: 'Q', skill: me.build.q, target: tgt.id }); }
     await sleep(350);
@@ -109,8 +143,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
   const hpB1 = B.other('UI-FFA1').hp;
   check('bot causou dano no browser (autoridade)', hpB1 < hpB0, `${hpB0} → ${hpB1}`);
-  const hpDom1 = await A.$eval('#lista-combate', (el) => el.textContent);
-  check('browser exibe dano recebido', hpDom0 !== hpDom1, 'lista-combate mudou');
+  const wDom1 = await barW();
+  check('browser exibe dano recebido (barra HP caiu)', wDom1 < wDom0, `barra ${wDom0}% → ${wDom1}%`);
   await A.screenshot({ path: path.join(OUT, 's6-2-ffa-combate.png') });
 
   // ---- 2 salas isoladas (UI + WS) ----
@@ -149,8 +183,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check('painel treino visível no PvE rede', await P.locator('#painel-treino:not(.oculto)').count() === 1);
   const slotsP = await P.$$eval('#barra-skills .tile', (els) => els.map((e) => e.dataset.slot));
   check('PvE barra tem 7 slots', ['AA', 'Q', 'W', 'E', 'HEAD', 'CHEST', 'BOOTS'].every((s) => slotsP.includes(s)), slotsP.join(','));
-  const efTxt = (await P.textContent('#tr-efeitos')).trim();
-  check('efeitos no monstro nunca é traço fixo', efTxt !== '—', `"${efTxt}"`);
+  const efVazio = (await P.textContent('#tr-efeitos')).trim();
+  check('monstro sem debuff informa vazio (não traço fixo)', efVazio === 'sem efeitos', `"${efVazio}"`);
   check('2 botões zerar independentes', await P.locator('#btn-treino-zerar-dano').count() === 1 && await P.locator('#btn-treino-zerar-cura').count() === 1);
   // dano via UI no monstro (clique preciso via hook __prpg, mesmo protocolo do jogador)
   const dmg0 = Number((await P.textContent('#tr-dano')).trim());
@@ -172,6 +206,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     if (dmg1 > dmg0) break;
   }
   check('AA UI no __monster__ gerou dano (autoridade)', dmg1 > dmg0, `${dmg0} → ${dmg1}`);
+  // Q aplica sangramento no monstro → painel exibe o nome real do efeito
+  await P.evaluate(() => { const g = window.__prpg; g.send({ type: 'skill', slot: 'Q', target: '__monster__' }); });
+  await sleep(1500);
+  const efSang = (await P.textContent('#tr-efeitos')).trim();
+  check('efeitos no monstro exibe nome real', /sangramento/i.test(efSang), `"${efSang}"`);
   // cura no __dummy__ via skill com skill field (build holy p/ garantir cura)
   await P.evaluate(() => {
     const g = window.__prpg;
