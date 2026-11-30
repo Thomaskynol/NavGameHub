@@ -45,6 +45,40 @@ function ResourcePicker({ value, onChange, label }: { value: ResourceKind; onCha
   );
 }
 
+/**
+ * Fartura: clique alterna 0→1→2→0 por recurso (empilha par igual [A,A],
+ * que o servidor aceita); cheio com outro tipo troca o mais antigo.
+ */
+export function yearOfPlentyToggle(prev: ResourceKind[], k: ResourceKind): ResourceKind[] {
+  const count = prev.filter((x) => x === k).length;
+  if (count >= 2) return prev.filter((x) => x !== k);
+  if (prev.length >= 2) return [prev[1], k];
+  return [...prev, k];
+}
+
+/** Um lote de banco: rate(recurso entregue):1 → 1 carta qualquer. */
+export interface BankLot {
+  give: ResourceKind;
+  want: ResourceKind;
+}
+
+/**
+ * Agrega N lotes no formato que o servidor já aceita (sem mudar protocolo):
+ * cada lote soma rate(entrega) em give e 1 em want.
+ */
+export function aggregateBankLots(
+  lots: BankLot[],
+  rateFor: (r: ResourceKind) => number,
+): { give: Partial<Record<ResourceKind, number>>; want: Partial<Record<ResourceKind, number>> } {
+  const give: Partial<Record<ResourceKind, number>> = {};
+  const want: Partial<Record<ResourceKind, number>> = {};
+  for (const lot of lots) {
+    give[lot.give] = (give[lot.give] ?? 0) + rateFor(lot.give);
+    want[lot.want] = (want[lot.want] ?? 0) + 1;
+  }
+  return { give, want };
+}
+
 export function BankTradeModal({
   view,
   onClose,
@@ -56,11 +90,21 @@ export function BankTradeModal({
 }) {
   const [giveRes, setGiveRes] = useState<ResourceKind>('lumber');
   const [wantRes, setWantRes] = useState<ResourceKind>('brick');
-  // Regra clássica/servidor: a taxa vale pelo recurso ENTREGUE (lote homogêneo).
+  // Multilote: cada lote = rate(entrega):1 → 1 carta. Lista vazia = lote único
+  // dos pickers (fluxo simples 1 clique); com lotes, o Confirm usa a soma.
+  const [lots, setLots] = useState<BankLot[]>([]);
   const rate = bestBankRate(view, giveRes);
-  const have = view.you.resources[giveRes];
-  const bankHas = view.bankCounts[wantRes];
-  const ok = have >= rate && giveRes !== wantRes && bankHas >= 1;
+  // Taxa por recurso entregue (lotes homogêneos; servidor valida o resto).
+  const rateFor = (r: ResourceKind) => bestBankRate(view, r);
+  const effective: BankLot[] = lots.length > 0 ? lots : [{ give: giveRes, want: wantRes }];
+  const { give, want } = aggregateBankLots(effective, rateFor);
+  const overlap = Object.keys(give).some((k) => k in want);
+  const withinHand = (Object.entries(give) as [ResourceKind, number][]).every(([k, n]) => view.you.resources[k] >= n);
+  const bankOk = (Object.entries(want) as [ResourceKind, number][]).every(([k, n]) => view.bankCounts[k] >= n);
+  const ok = effective.length > 0 && !overlap && withinHand && bankOk;
+  const totalGive = Object.values(give).reduce((a, b) => a + (b ?? 0), 0);
+  const totalWant = Object.values(want).reduce((a, b) => a + (b ?? 0), 0);
+  const removeLot = (i: number) => setLots((prev) => prev.filter((_, j) => j !== i));
 
   return (
     <Modal
@@ -75,32 +119,64 @@ export function BankTradeModal({
             type="button"
             className="btn btn-primary"
             disabled={!ok}
-            onClick={() => onConfirm({ [giveRes]: rate }, { [wantRes]: 1 })}
+            onClick={() => onConfirm(give, want)}
           >
-            Trocar {rate}:1
+            Trocar ({totalGive}:{totalWant})
           </button>
         </>
       }
     >
       <p className="small muted" style={{ margin: 0 }}>
-        Com seus portos, entregar {RES_NAME[giveRes]} custa <b>{rate}:1</b> (lote de {rate} iguais → 1 carta
-        qualquer). Você tem {have} de {RES_NAME[giveRes]}.
+        Com seus portos, a taxa vale pelo recurso ENTREGUE (lote homogêneo: {RES_NAME[giveRes]} custa{' '}
+        <b>{rate}:1</b>). Adicione vários lotes — inclusive mistos — e confirme a soma de uma vez.
       </p>
       <div className="col">
-        <b>Você entrega ({rate} cartas):</b>
+        <b>Você entrega (lote de {rate} iguais → 1 carta):</b>
         <ResourcePicker value={giveRes} onChange={setGiveRes} label="Recurso entregue" />
       </div>
       <div className="col">
-        <b>Você recebe (1 carta):</b>
+        <b>Você recebe (1 carta por lote):</b>
         <ResourcePicker value={wantRes} onChange={setWantRes} label="Recurso recebido" />
       </div>
+      <div className="row">
+        <button
+          type="button"
+          className="btn btn-parchment"
+          disabled={giveRes === wantRes}
+          title={giveRes === wantRes ? 'Escolha recursos diferentes.' : `Adicionar lote ${rate}:1`}
+          onClick={() => setLots((prev) => [...prev, { give: giveRes, want: wantRes }])}
+        >
+          + Adicionar lote ({rate}:1)
+        </button>
+      </div>
+      {lots.length > 0 && (
+        <div className="col">
+          <b>Lotes ({lots.length}, total {totalGive}:{totalWant}):</b>
+          {lots.map((lot, i) => (
+            <div key={i} className="cost-row">
+              <span className="row" style={{ gap: 6 }}>
+                <ResourceIcon kind={lot.give} />
+                {RES_NAME[lot.give]} ×{rateFor(lot.give)} → <ResourceIcon kind={lot.want} />
+                {RES_NAME[lot.want]}
+              </span>
+              <button type="button" className="btn btn-ghost" aria-label={`Remover lote ${i + 1}`} onClick={() => removeLot(i)}>
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       {!ok && (
         <p className="small" style={{ color: 'var(--danger)', margin: 0 }}>
-          {giveRes === wantRes
-            ? 'Escolha recursos diferentes.'
-            : bankHas < 1
-              ? `O banco não tem ${RES_NAME[wantRes]}.`
-              : `Você precisa de ${rate} cartas de ${RES_NAME[giveRes]}.`}
+          {overlap
+            ? 'Proibido oferecer e pedir o mesmo recurso na mesma troca.'
+            : !withinHand
+              ? 'Você não tem as cartas para estes lotes.'
+              : !bankOk
+                ? 'O banco não tem cartas suficientes para este pedido.'
+                : giveRes === wantRes
+                  ? 'Escolha recursos diferentes.'
+                  : `Você precisa de ${rate} cartas de ${RES_NAME[giveRes]}.`}
         </p>
       )}
     </Modal>
@@ -296,11 +372,7 @@ export function YearOfPlentyModal({
 }) {
   const [picked, setPicked] = useState<ResourceKind[]>([]);
   const toggle = (k: ResourceKind) => {
-    setPicked((prev) => {
-      if (prev.includes(k)) return prev.filter((x) => x !== k);
-      if (prev.length >= 2) return [prev[1], k];
-      return [...prev, k];
-    });
+    setPicked((prev) => yearOfPlentyToggle(prev, k));
   };
   return (
     <Modal

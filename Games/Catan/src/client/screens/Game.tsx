@@ -26,6 +26,44 @@ import {
 
 export type BuildMode = null | 'road' | 'settlement' | 'city' | 'free_road' | 'robber' | 'knight';
 
+/** Gate do Confirm (item 10): fora de modo/ramo válido não há botão vivo. */
+export interface ConfirmGate {
+  selected: BoardPick | null;
+  boardMode: BoardMode;
+  buildMode: BuildMode;
+  phase: string;
+  setupTurn: boolean;
+  roadGateOpen: boolean;
+  ownFreeRoad: boolean;
+}
+
+/**
+ * Sem ramo válido (buildMode null fora de setup/free_road da fase) o Confirm
+ * não aparece — evita botão morto que seleciona mas nunca dispara comando.
+ */
+export function shouldShowConfirm(g: ConfirmGate): boolean {
+  if (!g.selected) return false;
+  if (g.phase === 'setup_settlement' && g.setupTurn) {
+    return g.boardMode.kind === 'vertex' && g.selected.type === 'vertex';
+  }
+  if (g.phase === 'setup_road' && g.setupTurn) {
+    return g.boardMode.kind === 'edge' && g.selected.type === 'edge';
+  }
+  if (g.buildMode === 'road') {
+    return g.roadGateOpen && g.boardMode.kind === 'edge' && g.selected.type === 'edge';
+  }
+  if (g.buildMode === 'free_road' || g.ownFreeRoad) {
+    return g.boardMode.kind === 'edge' && g.selected.type === 'edge';
+  }
+  if (g.buildMode === 'settlement') {
+    return g.boardMode.kind === 'vertex' && g.selected.type === 'vertex';
+  }
+  if (g.buildMode === 'city') {
+    return g.boardMode.kind === 'vertex' && g.selected.type === 'vertex';
+  }
+  return false;
+}
+
 /** Modo cavaleiro ativo (escolha do hex do ladrão, carta ainda não consumida). */
 export function isKnightMode(mode: BuildMode): boolean {
   return mode === 'knight';
@@ -284,6 +322,8 @@ export default function Game({ mock = false }: { mock?: boolean }) {
       await send({ type: 'setup_road', edgeId: selected.id as EdgeId }, 'place');
       return;
     }
+    // Sem ramo válido (buildMode null fora da free_road da fase): nunca dispara.
+    if (buildMode == null && !isOwnFreeRoadPhase(view, youId)) return;
     if (buildMode === 'road') {
       // Defesa em profundidade: sem custo e sem estrada gratuita, nunca dispara comando.
       if (!roadGateOpen || boardMode.kind !== 'edge') return;
@@ -379,6 +419,18 @@ export default function Game({ mock = false }: { mock?: boolean }) {
                 ? 'Cavaleiro: escolha o hex do ladrão.'
                 : null;
 
+  const confirmAlive =
+    selected != null &&
+    shouldShowConfirm({
+      selected,
+      boardMode,
+      buildMode,
+      phase: view.phase,
+      setupTurn: view.setupCurrentPlayerId === youId,
+      roadGateOpen,
+      ownFreeRoad: isOwnFreeRoadPhase(view, youId),
+    });
+
   return (
     <div className="game-root">
       <div className="area-players">
@@ -424,7 +476,7 @@ export default function Game({ mock = false }: { mock?: boolean }) {
           </div>
         )}
 
-        {selected && (
+        {confirmAlive && (
           <div className="confirm-float" role="region" aria-label="Confirmação da jogada">
             <span style={{ fontWeight: 700 }}>
               {boardMode.label || 'Confirmar posição'}

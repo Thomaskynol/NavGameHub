@@ -19,6 +19,21 @@ export interface BoardPick {
   id: string;
 }
 
+/**
+ * Gates de highlight por modo (item 10): fora de modo nada é alvo/clicável;
+ * em modo aparecem SÓ os alvos do modo — sem vazar settlement/city/road/setup
+ * globais. O Game monta o mode com as listas da fase (setup incluso).
+ */
+export function vertexTargetsForMode(mode: BoardMode, _legal: LegalTargets): VertexId[] {
+  void _legal;
+  return mode.kind === 'vertex' ? [...mode.vertices] : [];
+}
+
+export function edgeTargetsForMode(mode: BoardMode, _legal: LegalTargets): EdgeId[] {
+  void _legal;
+  return mode.kind === 'edge' ? [...mode.edges] : [];
+}
+
 interface BoardProps {
   view: GameView;
   geo: IslandGeometry;
@@ -237,37 +252,13 @@ export default function Board({
   const legalEdgeSet = useMemo(() => new Set(mode.kind === 'edge' ? mode.edges : []), [mode]);
   const legalHexSet = useMemo(() => new Set(mode.kind === 'robber' ? mode.hexes : []), [mode]);
 
-  const isLegalVertex = (v: VertexId) =>
-    legalVertexSet.has(v) || legal.setupVertices.includes(v) || legal.settlementVertices.includes(v) || legal.cityVertices.includes(v);
-  const isLegalEdge = (e: EdgeId) =>
-    legalEdgeSet.has(e) || legal.setupEdges.includes(e) || legal.roadEdges.includes(e) || legal.freeRoadEdges.includes(e);
+  const isLegalVertex = (v: VertexId) => legalVertexSet.has(v);
+  const isLegalEdge = (e: EdgeId) => legalEdgeSet.has(e);
   const isLegalHex = (h: HexId) => legalHexSet.has(h);
 
-  // Quando o modo não é explícito (ex.: hand parada), usa lists do legal direto.
-  const activeVertexTargets = mode.kind === 'vertex' ? mode.vertices : legal.setupVertices.length ? legal.setupVertices : [];
-  const activeEdgeTargets = mode.kind === 'edge' ? mode.edges : legal.setupEdges.length ? legal.setupEdges : [];
+  const vertexTargets = useMemo(() => vertexTargetsForMode(mode, legal), [mode, legal]);
 
-  const vertexTargets = useMemo(() => {
-    const s = new Set<VertexId>([
-      ...legalVertexSet,
-      ...legal.setupVertices,
-      ...legal.settlementVertices,
-      ...legal.cityVertices,
-      ...activeVertexTargets,
-    ]);
-    return [...s];
-  }, [mode, legal]);
-
-  const edgeTargets = useMemo(() => {
-    const s = new Set<EdgeId>([
-      ...legalEdgeSet,
-      ...legal.setupEdges,
-      ...legal.roadEdges,
-      ...legal.freeRoadEdges,
-      ...activeEdgeTargets,
-    ]);
-    return [...s];
-  }, [mode, legal]);
+  const edgeTargets = useMemo(() => edgeTargetsForMode(mode, legal), [mode, legal]);
 
   const handleVertex = (v: VertexId) => {
     if (!isLegalVertex(v)) return;
@@ -594,8 +585,8 @@ export default function Board({
               );
             })()}
 
-          {/* hit areas: vértices (≥24px) */}
-          {mode.kind !== 'robber' &&
+          {/* hit areas: vértices (≥24px) — só no modo do Board */}
+          {mode.kind === 'vertex' &&
             vertexTargets.map((vid) => {
               const v = geo.vertices.get(vid);
               if (!v) return null;
@@ -618,8 +609,8 @@ export default function Board({
               );
             })}
 
-          {/* hit areas: arestas (≥24px) */}
-          {mode.kind !== 'robber' &&
+          {/* hit areas: arestas (≥24px) — só no modo do Board */}
+          {mode.kind === 'edge' &&
             edgeTargets.map((eid) => {
               const e = geo.edges.get(eid);
               if (!e) return null;
