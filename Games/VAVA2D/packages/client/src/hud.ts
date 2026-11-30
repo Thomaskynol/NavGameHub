@@ -536,6 +536,13 @@ export class Hud {
   }
 
   private updateTimer(snapshot: Snapshot): void {
+    // Horda: topo mostra ONDA N + restantes + reservas (sem timer regressivo).
+    if (snapshot.mode === 'horde' && snapshot.horde) {
+      const horde = snapshot.horde;
+      this.timer.textContent = `ONDA ${horde.wave} · ${horde.remaining} ZUMBIS · ${horde.reserves} RES`;
+      this.timer.classList.remove('urgent');
+      return;
+    }
     if (snapshot.phase === 'ended') {
       this.timer.textContent = 'FIM';
       this.timer.classList.remove('urgent');
@@ -641,11 +648,16 @@ export class Hud {
   private updateDeath(snapshot: Snapshot, alive: boolean): void {
     const show = !alive && snapshot.phase !== 'ended';
     this.showDeath(show);
-    if (show) {
-      this.respawnCount.textContent = Math.max(0, snapshot.you.respawnIn)
-        .toFixed(1)
-        .replace('.', ',');
+    if (!show) return;
+    // Horda sem reserva: caído aguarda o fim da onda (sem countdown).
+    if (snapshot.mode === 'horde' && snapshot.horde && snapshot.you.respawnIn <= 0) {
+      this.deathKiller.textContent = 'Aguardando o fim da onda';
+      this.respawnCount.textContent = `ONDA ${snapshot.horde.wave} · ${snapshot.horde.reserves} RES`;
+      return;
     }
+    this.respawnCount.textContent = Math.max(0, snapshot.you.respawnIn)
+      .toFixed(1)
+      .replace('.', ',');
   }
 
   private showDeath(show: boolean): void {
@@ -660,10 +672,18 @@ export class Hud {
     this.ensureMatchEndReturn();
 
     this.nextMatchCount.textContent = String(Math.max(0, Math.ceil(snapshot.timeLeft)));
-    const winner = snapshot.winnerId
-      ? snapshot.players.find((player) => player.id === snapshot.winnerId)
-      : null;
-    this.matchWinner.textContent = winner ? `${winner.name} venceu` : 'Empate';
+    // Horda: resultado é a onda alcançada (MVP = mais abates de zumbi).
+    if (snapshot.mode === 'horde' && snapshot.horde) {
+      this.matchWinner.textContent =
+        snapshot.horde.result === 'abandoned'
+          ? 'Partida encerrada (grupo saiu)'
+          : `Onda ${snapshot.horde.wave} — a horda venceu`;
+    } else {
+      const winner = snapshot.winnerId
+        ? snapshot.players.find((player) => player.id === snapshot.winnerId)
+        : null;
+      this.matchWinner.textContent = winner ? `${winner.name} venceu` : 'Empate';
+    }
 
     const sorted = [...snapshot.players].sort(
       (a, b) => b.kills - a.kills || a.deaths - b.deaths || a.name.localeCompare(b.name),

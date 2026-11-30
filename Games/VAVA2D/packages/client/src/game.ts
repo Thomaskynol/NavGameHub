@@ -21,7 +21,7 @@ import { Connection } from './net.js';
 import { playExplosion } from './audio.js';
 import { Predictor } from './predictor.js';
 import { Renderer } from './renderer.js';
-import type { RenderBullet, RenderDrop, RenderGrenade, RenderPlayer, RenderPowerup } from './renderer.js';
+import type { RenderBullet, RenderDrop, RenderGrenade, RenderPlayer, RenderPowerup, RenderZombie } from './renderer.js';
 
 type JoinRequest =
   | { t: 'create'; name: string; code?: string; htok?: string | null }
@@ -544,6 +544,35 @@ export class Game {
         break;
       }
 
+      case 'waveStart':
+        this.hud.addSystem(`Onda ${event.wave} começou!`);
+        break;
+
+      case 'waveClear':
+        this.hud.addSystem(`Onda ${event.wave} limpa! +1 reserva`);
+        break;
+
+      case 'hordeEnd':
+        this.hud.addSystem(
+          event.result === 'wiped'
+            ? `A horda venceu na onda ${event.wave}`
+            : 'Partida encerrada (grupo saiu)',
+        );
+        break;
+
+      case 'zombieWarning':
+        this.effects.spawnDropWarning(event.x, event.y);
+        break;
+
+      case 'zombieKill': {
+        this.effects.spawnKill(event.x, event.y, '#7ee06a');
+        if (event.killerId === this.playerId) {
+          this.hitMarkerUntil = performance.now() + 280;
+          this.hitMarkerKind = 'kill';
+        }
+        break;
+      }
+
       default:
         break;
     }
@@ -646,6 +675,7 @@ export class Game {
     const grenades: RenderGrenade[] = [];
     const drops: RenderDrop[] = [];
     const powerups: RenderPowerup[] = [];
+    const zombies: RenderZombie[] = [];
     const dropTargets: { x: number; y: number }[] = [];
 
     if (pair) {
@@ -701,6 +731,17 @@ export class Game {
 
       for (const powerup of pair.after.powerups) {
         powerups.push({ id: powerup.id, x: powerup.x, y: powerup.y, type: powerup.type });
+      }
+
+      for (const zombie of pair.after.zombies ?? []) {
+        const before = pair.before.zombies?.find((candidate) => candidate.id === zombie.id);
+        zombies.push({
+          id: zombie.id,
+          kind: zombie.kind,
+          x: before ? lerp(before.x, zombie.x, pair.t) : zombie.x,
+          y: before ? lerp(before.y, zombie.y, pair.t) : zombie.y,
+          health: zombie.health,
+        });
       }
     }
 
@@ -761,6 +802,7 @@ export class Game {
         grenades,
         drops,
         powerups,
+        zombies,
         dropTargets,
         selfId: this.playerId,
         mouse: this.input.getMouse(),

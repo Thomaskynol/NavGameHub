@@ -2,6 +2,7 @@ import {
   ARENA,
   DUEL,
   DUEL_ARENA,
+  HORDE,
   INPUT_QUEUE_LIMIT,
   MAP_VOTE,
   MATCH,
@@ -30,12 +31,14 @@ import {
 import type {
   GameEvent,
   GameMode,
+  HordeWaveState,
   MapId,
   NetBullet,
   NetGrenade,
   NetDrop,
   NetPowerup,
   NetPlayer,
+  NetZombie,
   Obstacle,
   Phase,
   PlayerInput,
@@ -47,6 +50,7 @@ import type {
   ServerMessage,
   Snapshot,
 } from '@vava/shared';
+import { HordeDirector, initialReserves } from './horde.js';
 
 export interface RoomClient {
   send(message: ServerMessage): void;
@@ -159,6 +163,13 @@ export class Room {
   mapId: MapId = 'field';
   /** Modo da partida (votado no briefing; FFA é o default). */
   mode: GameMode = 'ffa';
+  /** Horda Fase 2: diretor, reservas, onda e resultado (só em mode horde). */
+  horde: HordeDirector | null = null;
+  hordeReserves = 0;
+  hordeResult: 'wiped' | 'abandoned' | null = null;
+  hordeWave = 0;
+  hordeState: HordeWaveState | null = null;
+  hordeNextIn = 0;
   tick = 0;
   emptySince: number | null = Date.now();
   private voting = false;
@@ -202,7 +213,7 @@ export class Room {
         id: this.nextPowerupId++,
         x: point.x,
         y: point.y,
-        type: this.randomPowerupType(false),
+        type: this.rollPowerupType(),
         active: true,
         respawnTimer: 0,
       });
@@ -337,6 +348,24 @@ export class Room {
     }
     this.emit({ type: 'leave', name: player.name });
 
+    if (this.mode === 'horde') {
+      // Horda: sem volta a waiting/lobby com 1 jogador; sala vazia vai a
+      // ended como abandono para o Hub encerrar sem sala órfã.
+      if (this.players.size === 0) {
+        this.emptySince = Date.now();
+        this.phase = 'ended';
+        this.timeLeft = MATCH.intermissionSeconds;
+        this.hordeResult = 'abandoned';
+        this.bullets = [];
+        this.grenades = [];
+        this.emit({ type: 'hordeEnd', result: 'abandoned', wave: this.hordeWave });
+      } else {
+        this.checkHordeWipe();
+      }
+      this.maybeFinishCardSelectionEarly();
+      return;
+    }
+
     if (this.players.size === 0) {
       this.emptySince = Date.now();
       this.phase = 'waiting';
@@ -451,6 +480,12 @@ export class Room {
     }
 
     if (this.phase === 'playing') {
+      if (this.mode === 'horde') {
+        // Horda: sem volta a waiting com 1 jogador (o último sobrevive sozinho)
+        // e sem carta/timer de 60s — o ciclo é preparing→active→intermission.
+        this.updateHorde(dt);
+        return;
+      }
       if (this.players.size < 2) {
         this.phase = 'waiting';
         return;
@@ -479,6 +514,120 @@ export class Room {
         this.bullets = [];
       }
     }
+  }
+
+  /** Ciclo da horda (só em playing/horde): preparing→active→intermission. */
+  private updateHorde(dt: number): void {
+    if (!this.horde || !this.hordeState) return;
+    this.timeLeft += dt;
+    if (this.hordeState !== 'active') {
+      this.hordeNextIn -= dt;
+      if (this.hordeNextIn <= 0) {
+        this.hordeWave += 1;
+        this.horde.startWave(this.hordeWave, this.players.size);
+        this.hordeState = 'active';
+        this.emit({ type: 'waveStart', wave: this.hordeWave });
+      }
+      return;
+    }
+    const list = [...this.players.values()];
+    const targets = list.map((player) => ({
+      x: player.physics.x,
+      y: player.physics.y,
+      alive: player.alive,
+    }));
+    const { attacks, warned } = this.horde.update(dt, targets, this.activeObstacles());
+    for (const warning of warned) {
+      this.emit({ type: 'zombieWarning', x: warning.x, y: warning.y, kind: warning.kind });
+    }
+    for (const attack of attacks) {
+      const target = list[attack.targetIndex];
+      if (target && target.alive) {
+        this.damageHordePlayer(target, attack.damage, attack.x, attack.y);
+      }
+    }
+    if (!this.horde.isClear()) return;
+    // Onda limpa: caídos voltam com 50, +1 reserva (máx. 6).
+    for (const player of this.players.values()) {
+      if (!player.alive) {
+        player.alive = true;
+        player.health = HORDE.downedReviveHealth;
+        player.respawnTimer = 0;
+        player.spawnProtect = PLAYER.spawnProtectionSeconds;
+        player.weapon = 'pistol';
+        player.ammo = PISTOL.magSize;
+        player.reloading = 0;
+        player.fireCooldown = 0;
+        player.physics.vx = 0;
+        player.physics.vy = 0;
+      }
+    }
+    this.hordeReserves = Math.min(HORDE.maxReserves, this.hordeReserves + 1);
+    this.emit({ type: 'waveClear', wave: this.hordeWave });
+    this.hordeState = 'intermission';
+    this.hordeNextIn = HORDE.intermissionSeconds;
+  }
+
+  /** Dano de zumbi em jogador (fogo amigo não existe na horda). */
+  private damageHordePlayer(target: ServerPlayer, damage: number, x: number, y: number): void {
+    if (!target.alive || target.spawnProtect > 0 || target.invincible > 0) return;
+    target.health = Math.max(0, target.health - damage);
+    this.emit({ type: 'hit', by: 'horda', targetId: target.id, damage, x, y });
+    if (target.health <= 0) this.hordeKillPlayer(target);
+  }
+
+  private hordeKillPlayer(victim: ServerPlayer): void {
+    victim.alive = false;
+    victim.health = 0;
+    victim.deaths += 1;
+    victim.reloading = 0;
+    victim.ammo = 0;
+    victim.physics.vx = 0;
+    victim.physics.vy = 0;
+    victim.physics.dashTime = 0;
+    victim.physics.dashCooldown = 0;
+    // Com reserva: gasta 1 na hora e respawna em 5s; sem: fica caído.
+    victim.respawnTimer = 0;
+    if (this.hordeReserves > 0) {
+      this.hordeReserves -= 1;
+      victim.respawnTimer = HORDE.respawnSeconds;
+    }
+    this.emit({
+      type: 'kill',
+      killerId: 'horda',
+      victimId: victim.id,
+      killerName: 'Horda',
+      victimName: victim.name,
+      x: victim.physics.x,
+      y: victim.physics.y,
+    });
+    this.checkHordeWipe();
+  }
+
+  /** Todos caídos ao mesmo tempo e sem reservas = derrota. */
+  private checkHordeWipe(): void {
+    if (this.mode !== 'horde' || this.phase !== 'playing') return;
+    if (this.hordeReserves > 0) return;
+    for (const player of this.players.values()) {
+      if (player.alive) return;
+    }
+    this.endHorde('wiped');
+  }
+
+  private endHorde(result: 'wiped' | 'abandoned'): void {
+    // MVP = mais abates de zumbi (winnerId reaproveitado no resultado).
+    let mvp: ServerPlayer | null = null;
+    for (const player of this.players.values()) {
+      if (!mvp || player.kills > mvp.kills) mvp = player;
+    }
+    this.phase = 'ended';
+    this.timeLeft = MATCH.intermissionSeconds;
+    this.hordeResult = result;
+    this.winnerId = mvp ? mvp.id : null;
+    this.bullets = [];
+    this.grenades = [];
+    this.emit({ type: 'hordeEnd', result, wave: this.hordeWave });
+    this.emit({ type: 'matchEnd', winnerName: mvp ? mvp.name : null });
   }
 
   /** Voto de mapa (só durante a votação em waiting); inválido é ignorado. */
@@ -561,8 +710,25 @@ export class Room {
     this.cardRoundTimer = 60;
     this.cardSelectionTimer = 0;
     this.resetPowerupSpawns();
+    if (this.mode === 'horde') {
+      // Horda: reservas iniciais, Onda 1 após a preparação curta; o timer da
+      // run conta para cima (tempo sobrevivido).
+      this.horde = new HordeDirector(this.mapId);
+      this.hordeReserves = initialReserves(this.players.size);
+      this.hordeResult = null;
+      this.hordeWave = 0;
+      this.hordeState = 'preparing';
+      this.hordeNextIn = HORDE.prepareSeconds;
+      this.timeLeft = 0;
+    } else {
+      this.horde = null;
+      this.hordeState = null;
+    }
     this.phase = 'playing';
-    this.timeLeft = MATCH.durationSeconds;
+    this.timeLeft = this.mode === 'horde' ? 0 : MATCH.durationSeconds;
+    this.winnerId = null;
+    this.started = true;
+    this.emit({ type: 'matchStart' });
     this.winnerId = null;
     this.started = true;
     this.emit({ type: 'matchStart' });
@@ -617,6 +783,12 @@ export class Room {
           distanceSq(point.x, point.y, other.physics.x, other.physics.y),
         );
       }
+      // Horda: nasce longe da horda também (reforço/respawn não cai em cima).
+      if (this.mode === 'horde' && this.horde) {
+        for (const zombie of this.horde.zombies) {
+          nearest = Math.min(nearest, distanceSq(point.x, point.y, zombie.x, zombie.y));
+        }
+      }
       if (nearest === Number.POSITIVE_INFINITY) nearest = Math.random() * 1_000_000;
       if (nearest > bestScore) {
         bestScore = nearest;
@@ -663,6 +835,15 @@ export class Room {
     if (queued) player.ack = queued.seq;
 
     if (!player.alive) {
+      if (this.mode === 'horde') {
+        // Com reserva: countdown de 5s e consome ao renascer; caído sem
+        // reserva fica parado até o fim da onda (revive na limpeza).
+        if (player.respawnTimer > 0) {
+          player.respawnTimer = Math.max(0, player.respawnTimer - dt);
+          if (player.respawnTimer <= 0) this.spawnPlayer(player);
+        }
+        return;
+      }
       player.respawnTimer = Math.max(0, player.respawnTimer - dt);
       if (player.respawnTimer <= 0) this.spawnPlayer(player);
       return;
@@ -940,6 +1121,11 @@ export class Room {
   }
 
   private applyFlame(shooter: ServerPlayer): void {
+    // Horda: chamas ferem só zumbis (fogo amigo desligado).
+    if (this.mode === 'horde') {
+      this.applyFlameHorde(shooter);
+      return;
+    }
     const weapon = WEAPONS.flamethrower;
     const angle = shooter.physics.aim;
     const originX = shooter.physics.x + Math.cos(angle) * weapon.muzzleOffset;
@@ -1001,6 +1187,37 @@ export class Room {
             y: target.physics.y,
           });
         }
+      }
+    }
+  }
+
+  /** Chama na horda: cone atinge só zumbis, com o mesmo bloqueio de parede. */
+  private applyFlameHorde(shooter: ServerPlayer): void {
+    if (!this.horde) return;
+    const weapon = WEAPONS.flamethrower;
+    const angle = shooter.physics.aim;
+    const originX = shooter.physics.x + Math.cos(angle) * weapon.muzzleOffset;
+    const originY = shooter.physics.y + Math.sin(angle) * weapon.muzzleOffset;
+    const baseDamage = weapon.flameDamagePerSecond * 0.25;
+    const damage = shooter.damageBoost > 0 ? baseDamage * 1.5 : baseDamage;
+
+    for (const zombie of [...this.horde.zombies]) {
+      const dx = zombie.x - originX;
+      const dy = zombie.y - originY;
+      const dist = Math.hypot(dx, dy);
+      if (dist > weapon.flameRange || dist < 0.001) continue;
+      const targetAngle = Math.atan2(dy, dx);
+      if (Math.abs(normalizeAngle(targetAngle - angle)) > 0.55) continue;
+      if (explosionBlockedByWall(originX, originY, zombie.x, zombie.y, this.activeObstacles())) continue;
+
+      const result = this.horde.damageZombie(zombie.id, Math.round(damage));
+      if (shooter.lifesteal > 0) {
+        shooter.health = Math.min(this.playerMaxHealth(shooter), shooter.health + damage);
+      }
+      this.emit({ type: 'hit', by: shooter.id, targetId: `z_${zombie.id}`, damage: Math.round(damage), x: zombie.x, y: zombie.y });
+      if (result?.died) {
+        shooter.kills += 1;
+        this.emit({ type: 'zombieKill', killerId: shooter.id, x: result.x, y: result.y, kind: result.kind });
       }
     }
   }
@@ -1074,6 +1291,8 @@ export class Room {
 
       if (!explode) {
         for (const player of this.players.values()) {
+          // Horda: granada atravessa jogadores (fogo amigo desligado).
+          if (this.mode === 'horde') break;
           if (player.id === grenade.owner || !player.alive || player.spawnProtect > 0) continue;
           const t = segmentCircleHit(
             startX,
@@ -1104,6 +1323,11 @@ export class Room {
   }
 
   private explodeGrenade(grenade: Grenade): void {
+    // Horda: explosão fere só zumbis.
+    if (this.mode === 'horde') {
+      this.explodeGrenadeHorde(grenade);
+      return;
+    }
     // Raio por-granada (deathGrenade +30%) ou o padrão da constante.
     const radius = grenade.explosionRadius ?? GRENADE.explosionRadius;
     const radiusSq = radius * radius;
@@ -1173,6 +1397,41 @@ export class Room {
     });
   }
 
+  /** Explosão na horda: só zumbis, com o mesmo bloqueio de parede. */
+  private explodeGrenadeHorde(grenade: Grenade): void {
+    if (!this.horde) return;
+    const radius = grenade.explosionRadius ?? GRENADE.explosionRadius;
+    const radiusSq = radius * radius;
+    const shooter = this.players.get(grenade.owner);
+
+    for (const zombie of [...this.horde.zombies]) {
+      const dx = zombie.x - grenade.x;
+      const dy = zombie.y - grenade.y;
+      if (dx * dx + dy * dy > radiusSq) continue;
+      if (explosionBlockedByWall(grenade.x, grenade.y, zombie.x, zombie.y, this.activeObstacles())) {
+        continue;
+      }
+      const damage = Math.round(GRENADE.damage * (shooter?.damageBoost && shooter.damageBoost > 0 ? 1.5 : 1));
+      const result = this.horde.damageZombie(zombie.id, damage);
+      if (shooter && shooter.lifesteal > 0) {
+        shooter.health = Math.min(this.playerMaxHealth(shooter), shooter.health + damage);
+      }
+      this.emit({ type: 'hit', by: grenade.owner, targetId: `z_${zombie.id}`, damage, x: zombie.x, y: zombie.y });
+      if (result?.died && shooter) {
+        shooter.kills += 1;
+        this.emit({ type: 'zombieKill', killerId: shooter.id, x: result.x, y: result.y, kind: result.kind });
+      }
+    }
+
+    this.emit({
+      type: 'explosion',
+      playerId: grenade.owner,
+      x: grenade.x,
+      y: grenade.y,
+      radius,
+    });
+  }
+
   private updateDropTimer(dt: number): void {
     this.dropTimer -= dt;
 
@@ -1203,7 +1462,7 @@ export class Room {
       for (const spawn of this.powerupSpawns) {
         spawn.active = true;
         spawn.respawnTimer = 0;
-        spawn.type = this.randomPowerupType(false);
+        spawn.type = this.rollPowerupType();
       }
     }
   }
@@ -1271,7 +1530,7 @@ export class Room {
         spawn.respawnTimer -= dt;
         if (spawn.respawnTimer <= 0) {
           spawn.active = true;
-          spawn.type = this.randomPowerupType(false);
+          spawn.type = this.rollPowerupType();
         }
         continue;
       }
@@ -1321,6 +1580,8 @@ export class Room {
         player.lifesteal = 15 * (player.cards.includes('powerupDuration') ? 1.7 : 1);
         break;
       case 'duel': {
+        // Horda: duelo desativado (fogo amigo desligado, sem arena).
+        if (this.mode === 'horde') break;
         if (player.inDuel) break;
         // Iniciador já com countdown pendente não abre 2º duelo: sem isso a
         // 2ª ativação sobrescrevia duelOrigin e o cancelamento largava o
@@ -1374,6 +1635,8 @@ export class Room {
   }
 
   private updateDuels(dt: number): void {
+    // Horda: sem duelos.
+    if (this.mode === 'horde') return;
     if (this.pendingDuels.length === 0) return;
     const ready: { a: string; b: string }[] = [];
     for (const pending of this.pendingDuels) {
@@ -1412,6 +1675,12 @@ export class Room {
     b.duel = DUEL.durationSeconds;
     a.health = this.playerMaxHealth(a);
     b.health = this.playerMaxHealth(b);
+  }
+
+  /** Sorteio de powerup; na horda o duelo vira cura (desativado no modo). */
+  private rollPowerupType(): PowerupType {
+    const type = this.randomPowerupType(false);
+    return this.mode === 'horde' && type === 'duel' ? 'heal' : type;
   }
 
   private randomPowerupType(specialOnly: boolean): PowerupType {
@@ -1540,6 +1809,33 @@ export class Room {
       bullet.life -= dt;
 
       if (bullet.homing) {
+        // Horda: teleguiada persegue zumbis (fogo amigo desligado); FFA: jogadores.
+        if (this.mode === 'horde' && this.horde) {
+          let nearestDist = Number.POSITIVE_INFINITY;
+          let tx = 0;
+          let ty = 0;
+          let found = false;
+          for (const zombie of this.horde.zombies) {
+            const d = (zombie.x - bullet.x) ** 2 + (zombie.y - bullet.y) ** 2;
+            if (d < nearestDist) {
+              nearestDist = d;
+              tx = zombie.x;
+              ty = zombie.y;
+              found = true;
+            }
+          }
+          if (found && nearestDist <= 160_000) {
+            const desiredAngle = Math.atan2(ty - bullet.y, tx - bullet.x);
+            const currentAngle = Math.atan2(bullet.vy, bullet.vx);
+            const turn = 0.8 * dt;
+            const diff = normalizeAngle(desiredAngle - currentAngle);
+            const newAngle = currentAngle + Math.max(-turn, Math.min(turn, diff));
+            const speed = Math.hypot(bullet.vx, bullet.vy);
+            bullet.vx = Math.cos(newAngle) * speed;
+            bullet.vy = Math.sin(newAngle) * speed;
+            bullet.angle = newAngle;
+          }
+        } else {
         // steer toward nearest enemy
         let nearest: ServerPlayer | null = null;
         let nearestDist = Number.POSITIVE_INFINITY;
@@ -1563,11 +1859,13 @@ export class Room {
           bullet.vy = Math.sin(newAngle) * speed;
           bullet.angle = newAngle;
         }
+        }
       }
 
       let hitT = 1;
       let hitPlayer: ServerPlayer | null = null;
       let hitObstacle: { x: number; y: number } | null = null;
+      let hitZombie: { id: number; x: number; y: number } | null = null;
 
       for (const obstacle of this.activeObstacles()) {
         const t = segmentCircleHit(
@@ -1587,6 +1885,8 @@ export class Room {
       }
 
       for (const player of this.players.values()) {
+        // Horda: fogo amigo desligado — balas ignoram jogadores aliados.
+        if (this.mode === 'horde') break;
         if (player.id === bullet.owner || !player.alive || player.spawnProtect > 0) continue;
         if (player.invincible > 0) continue;
         const shooter = this.players.get(bullet.owner);
@@ -1606,10 +1906,36 @@ export class Room {
         }
       }
 
+      if (this.mode === 'horde' && this.horde) {
+        for (const zombie of this.horde.zombies) {
+          const t = segmentCircleHit(
+            startX,
+            startY,
+            bullet.x,
+            bullet.y,
+            zombie.x,
+            zombie.y,
+            HORDE.zombieRadius + PISTOL.bulletRadius,
+          );
+          if (t !== null && t < hitT) {
+            hitT = t;
+            hitZombie = zombie;
+            hitPlayer = null;
+          }
+        }
+      }
+
       if (hitPlayer) {
         bullet.x = startX + (bullet.x - startX) * hitT;
         bullet.y = startY + (bullet.y - startY) * hitT;
         this.hitPlayer(hitPlayer, bullet);
+        continue;
+      }
+
+      if (hitZombie) {
+        bullet.x = startX + (bullet.x - startX) * hitT;
+        bullet.y = startY + (bullet.y - startY) * hitT;
+        this.hitZombie(bullet, hitZombie);
         continue;
       }
 
@@ -1704,6 +2030,34 @@ export class Room {
 
     if (target.health <= 0) {
       this.killPlayer(target, shooter);
+    }
+  }
+
+  private hitZombie(bullet: Bullet, zombie: { id: number; x: number; y: number }): void {
+    if (!this.horde) return;
+    const shooter = this.players.get(bullet.owner);
+    if (!shooter) return;
+
+    const damage = Math.round(bullet.damage * (shooter.damageBoost > 0 ? 1.5 : 1) * (bullet.damageMult || 1));
+    const result = this.horde.damageZombie(zombie.id, damage);
+    if (!result) return;
+
+    if (shooter.lifesteal > 0) {
+      shooter.health = Math.min(this.playerMaxHealth(shooter), shooter.health + damage);
+    }
+
+    this.emit({
+      type: 'hit',
+      by: shooter.id,
+      targetId: `z_${zombie.id}`,
+      damage,
+      x: bullet.x,
+      y: bullet.y,
+    });
+
+    if (result.died) {
+      shooter.kills += 1;
+      this.emit({ type: 'zombieKill', killerId: shooter.id, x: result.x, y: result.y, kind: result.kind });
     }
   }
 
@@ -1818,6 +2172,36 @@ export class Room {
         type: spawn.type,
       }));
 
+    // Horda: zumbis vivos + telegrafos (health 0) e estado da onda.
+    let zombies: NetZombie[] | undefined;
+    let horde: Snapshot['horde'];
+    if (this.mode === 'horde' && this.horde && this.hordeState) {
+      zombies = [
+        ...this.horde.warnings.map((warning) => ({
+          id: warning.id,
+          kind: warning.kind,
+          x: round(warning.x),
+          y: round(warning.y),
+          health: 0,
+        })),
+        ...this.horde.zombies.map((zombie) => ({
+          id: zombie.id,
+          kind: zombie.kind,
+          x: round(zombie.x),
+          y: round(zombie.y),
+          health: zombie.hp,
+        })),
+      ];
+      horde = {
+        wave: this.hordeWave,
+        waveState: this.hordeState,
+        remaining: this.horde.remaining(),
+        reserves: this.hordeReserves,
+        result: this.hordeResult,
+        nextWaveIn: round(this.hordeNextIn),
+      };
+    }
+
     const self: SelfState = {
       id: you.id,
       ack: you.ack,
@@ -1867,6 +2251,8 @@ export class Room {
       grenades,
       drops,
       powerups,
+      ...(zombies ? { zombies } : {}),
+      ...(horde ? { horde } : {}),
       you: self,
       ...(this.phase === 'cardSelection'
         ? {

@@ -9,6 +9,29 @@ export type MapId = 'field' | 'city';
 
 export type GameMode = 'ffa' | 'horde';
 
+export type ZombieKind = 'shambler' | 'runner';
+
+export interface NetZombie {
+  id: number;
+  kind: ZombieKind;
+  x: number;
+  y: number;
+  /** 0 = telegrafo (aviso de spawn, ainda não nasceu). */
+  health: number;
+}
+
+export type HordeWaveState = 'preparing' | 'active' | 'intermission';
+
+export interface HordeState {
+  wave: number;
+  waveState: HordeWaveState;
+  /** Por nascer (fila + telegrafos) + vivos. */
+  remaining: number;
+  reserves: number;
+  result: 'wiped' | 'abandoned' | null;
+  nextWaveIn: number;
+}
+
 export type WeaponType = 'pistol' | 'flamethrower' | 'shotgun' | 'minigun' | 'unarmed';
 
 export type CardType = 'homing' | 'dashShot' | 'weaponCycle' | 'deathGrenade' | 'powerupDuration' | 'ricochet' | 'slowKnockback' | 'wallBounce' | 'chargedShot' | 'dashInvis';
@@ -150,6 +173,10 @@ export interface Snapshot {
   grenades: NetGrenade[];
   drops: NetDrop[];
   powerups: NetPowerup[];
+  /** Só no modo horda, com onda em andamento (telegrafos vêm com health 0). */
+  zombies?: NetZombie[];
+  /** Só no modo horda, após o início da partida. */
+  horde?: HordeState;
   you: SelfState;
   cardProgress?: { chose: number; total: number; remaining: number };
 }
@@ -176,4 +203,9 @@ export type GameEvent =
   | { type: 'matchStart' }
   | { type: 'matchEnd'; winnerName: string | null }
   | { type: 'duelStart'; a: string; b: string; aName: string; bName: string; seconds: number }
-  | { type: 'duelEnd'; winnerId: string | null; winnerName: string | null; reason: 'kill' | 'timeout' | 'leave' };
+  | { type: 'duelEnd'; winnerId: string | null; winnerName: string | null; reason: 'kill' | 'timeout' | 'leave' }
+  | { type: 'zombieWarning'; x: number; y: number; kind: ZombieKind }
+  | { type: 'zombieKill'; killerId: string; x: number; y: number; kind: ZombieKind }
+  | { type: 'waveStart'; wave: number }
+  | { type: 'waveClear'; wave: number }
+  | { type: 'hordeEnd'; result: 'wiped' | 'abandoned'; wave: number };

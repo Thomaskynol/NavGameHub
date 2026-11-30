@@ -49,6 +49,15 @@ export interface RenderPowerup {
   type: string;
 }
 
+export interface RenderZombie {
+  id: number;
+  kind: string;
+  x: number;
+  y: number;
+  /** 0 = telegrafo (aviso de spawn, ainda não nasceu). */
+  health: number;
+}
+
 export interface RenderFrame {
   dt: number;
   now: number;
@@ -59,6 +68,7 @@ export interface RenderFrame {
   grenades: RenderGrenade[];
   drops: RenderDrop[];
   powerups: RenderPowerup[];
+  zombies: RenderZombie[];
   dropTargets: { x: number; y: number }[];
   selfId: string | null;
   mouse: { x: number; y: number };
@@ -213,6 +223,7 @@ export class Renderer {
     this.drawGrenades(frame);
     this.drawDrops(frame);
     this.drawPowerups(frame);
+    this.drawZombies(frame);
     effects.render(ctx);
 
     ctx.restore();
@@ -1605,6 +1616,54 @@ export class Renderer {
       ctx.fillStyle = '#fff2c4';
       ctx.beginPath();
       ctx.arc(bullet.x, bullet.y, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Horda Fase 2: zumbis vetoriais simples, silhueta distinta por tipo;
+  // telegrafo (health 0) desenha portal pulsante até o zumbi nascer.
+  private drawZombies(frame: RenderFrame): void {
+    const ctx = this.ctx;
+    ctx.save();
+    for (const zombie of frame.zombies ?? []) {
+      if (zombie.health <= 0) {
+        const pulse = 0.45 + Math.sin(frame.now * 0.012 + zombie.id) * 0.25;
+        ctx.globalAlpha = pulse;
+        ctx.strokeStyle = zombie.kind === 'runner' ? '#c9a13b' : '#7ee06a';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.arc(zombie.x, zombie.y, 20, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = pulse * 0.4;
+        ctx.fillStyle = zombie.kind === 'runner' ? '#c9a13b' : '#7ee06a';
+        ctx.beginPath();
+        ctx.arc(zombie.x, zombie.y, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        continue;
+      }
+      const runner = zombie.kind === 'runner';
+      const r = runner ? 11 : 14;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+      ctx.beginPath();
+      ctx.ellipse(zombie.x + 2, zombie.y + 3, r, r * 0.75, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = runner ? '#8a6a25' : '#3f6b34';
+      ctx.strokeStyle = runner ? '#e0b64f' : '#7ee06a';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(zombie.x, zombie.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Olhos vermelhos (legibilidade da ameaça).
+      ctx.fillStyle = '#ff3b30';
+      const eye = r * 0.28;
+      ctx.beginPath();
+      ctx.arc(zombie.x - r * 0.3, zombie.y - r * 0.15, eye, 0, Math.PI * 2);
+      ctx.arc(zombie.x + r * 0.3, zombie.y - r * 0.15, eye, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();

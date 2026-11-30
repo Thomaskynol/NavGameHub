@@ -199,6 +199,29 @@ export const DUEL = {
   durationSeconds: 20,
 } as const;
 
+/** Núcleo da Horda (Fase 2): ondas, telegrafo, reservas, limites. */
+export const HORDE = {
+  prepareSeconds: 5,
+  intermissionSeconds: 5,
+  telegraphSeconds: 1.5,
+  respawnSeconds: 5,
+  maxReserves: 6,
+  downedReviveHealth: 50,
+  activeMin: 30,
+  activeMax: 70,
+  spawnInterval: 0.4,
+  baseBudget: 8,
+  budgetPerWave: 3,
+  hpPerWave: 0.07,
+  speedPerWave: 0.015,
+  speedCap: 1.4,
+  damagePerWave: 0.03,
+  damageCap: 2.0,
+  playerScale: 0.15,
+  zombieRadius: 14,
+  attackRange: 34,
+} as const;
+
 export const CARD_INFO: Record<CardType, { title: string; description: string }> = {
   homing: { title: 'Balas Teleguiadas', description: 'Balas se curvam levemente em direção ao inimigo mais próximo.' },
   dashShot: { title: 'Disparo de Dash', description: 'Cada dash dispara uma espingarda na direção do dash (+1s cooldown do dash).' },
