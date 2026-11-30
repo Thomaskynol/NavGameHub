@@ -192,6 +192,12 @@ export class Session {
         this.room.handleVoteMap(this.player.id, map);
         break;
       }
+      case 'voteMode': {
+        if (!this.room || !this.player) return;
+        const mode = typeof parsed.mode === 'string' ? parsed.mode : '';
+        this.room.handleVoteMode(this.player.id, mode);
+        break;
+      }
       default:
         break;
     }

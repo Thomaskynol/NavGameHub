@@ -29,6 +29,7 @@ import {
 } from '@vava/shared';
 import type {
   GameEvent,
+  GameMode,
   MapId,
   NetBullet,
   NetGrenade,
@@ -156,11 +157,14 @@ export class Room {
   winnerId: string | null = null;
   /** Mapa congelado da partida atual (votado em waiting, replicado no snapshot). */
   mapId: MapId = 'field';
+  /** Modo da partida (votado no briefing; FFA é o default). */
+  mode: GameMode = 'ffa';
   tick = 0;
   emptySince: number | null = Date.now();
   private voting = false;
   private voteTimer = 0;
   private readonly mapVotes = new Map<string, MapId>();
+  private readonly modeVotes = new Map<string, GameMode>();
 
   private readonly players = new Map<string, ServerPlayer>();
   private bullets: Bullet[] = [];
@@ -305,6 +309,7 @@ export class Room {
 
     this.players.delete(playerId);
     this.mapVotes.delete(playerId);
+    this.modeVotes.delete(playerId);
     this.bullets = this.bullets.filter((bullet) => bullet.owner !== playerId);
     this.grenades = this.grenades.filter((grenade) => grenade.owner !== playerId);
     // Duelo em andamento: sobrevivente volta à origem (vitória por W.O.).
@@ -340,6 +345,7 @@ export class Room {
       this.started = false;
       this.voting = false;
       this.mapVotes.clear();
+      this.modeVotes.clear();
       this.bullets = [];
       this.grenades = [];
       this.drops = [];
@@ -348,6 +354,7 @@ export class Room {
       this.dropWarningSent = false;
       this.pendingDrops = [];
       this.mapId = 'field';
+      this.mode = 'ffa';
       this.resetPowerupSpawns();
     }
     if (this.players.size < 2 && this.phase === 'playing') {
@@ -429,11 +436,13 @@ export class Room {
           this.voting = true;
           this.voteTimer = MAP_VOTE.durationSeconds;
           this.mapVotes.clear();
+          this.modeVotes.clear();
           return;
         }
         this.voteTimer -= dt;
         if (this.voteTimer > 0 && !this.allVoted()) return;
         this.resolveMapVote();
+        this.resolveModeVote();
         this.beginMatch();
       } else {
         this.phase = 'playing';
@@ -480,6 +489,14 @@ export class Room {
     this.mapVotes.set(playerId, map);
   }
 
+  /** Voto de modo (só durante a votação em waiting); inválido é ignorado. */
+  handleVoteMode(playerId: string, mode: string): void {
+    if (!this.voting || this.phase !== 'waiting') return;
+    if (mode !== 'ffa' && mode !== 'horde') return;
+    if (!this.players.has(playerId)) return;
+    this.modeVotes.set(playerId, mode);
+  }
+
   private allVoted(): boolean {
     return this.players.size >= 2 && this.mapVotes.size >= this.players.size;
   }
@@ -504,6 +521,22 @@ export class Room {
     } else {
       this.mapId = city > field ? 'city' : 'field';
     }
+  }
+
+  private countModeVotes(): { horde: number; ffa: number } {
+    let horde = 0;
+    for (const player of this.players.values()) {
+      if (this.modeVotes.get(player.id) === 'horde') horde += 1;
+    }
+    // Abstenção conta como FFA: só voto explícito em Horda puxa para Horda.
+    return { horde, ffa: this.players.size - horde };
+  }
+
+  /** Horda só com maioria estrita da sala; empate/abstenção = FFA. */
+  private resolveModeVote(): void {
+    const { horde } = this.countModeVotes();
+    this.modeVotes.clear();
+    this.mode = horde > this.players.size / 2 ? 'horde' : 'ffa';
   }
 
   private beginMatch(): void {
@@ -1828,6 +1861,7 @@ export class Room {
       timeLeft: round(this.timeLeft),
       winnerId: this.winnerId,
       mapId: this.mapId,
+      mode: this.mode,
       players,
       bullets,
       grenades,
@@ -1847,6 +1881,11 @@ export class Room {
         ? {
             mapVote: {
               ...this.countVotes(),
+              remaining: Math.max(0, Math.ceil(this.voteTimer)),
+              total: this.players.size,
+            },
+            modeVote: {
+              ...this.countModeVotes(),
               remaining: Math.max(0, Math.ceil(this.voteTimer)),
               total: this.players.size,
             },

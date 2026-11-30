@@ -1,4 +1,4 @@
-import type { GameEvent, MapId, Phase, PlayerInput, Snapshot } from './types.js';
+import type { GameEvent, GameMode, MapId, Phase, PlayerInput, Snapshot } from './types.js';
 
 export interface JoinedMessage {
   t: 'joined';
@@ -13,7 +13,8 @@ export type ClientMessage =
   | { t: 'input'; input: PlayerInput }
   | { t: 'ping'; id: number }
   | { t: 'chooseCard'; card: string }
-  | { t: 'voteMap'; map: MapId };
+  | { t: 'voteMap'; map: MapId }
+  | { t: 'voteMode'; mode: GameMode };
 
 export type ServerMessage =
   | JoinedMessage
