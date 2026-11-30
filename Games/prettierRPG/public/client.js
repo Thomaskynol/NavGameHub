@@ -1059,17 +1059,19 @@ function detectarDeltas(s) {
     if (!$('modal-build').classList.contains('oculto')) fecharBuild(true);
     toast(s.mode === 'pve' ? 'Você caiu (DoT) com editor aberto — editor fechado, respawn em 3 s.' : 'Você caiu com editor aberto — editor fechado.');
   }
-  // interrupção de finish visível (snapshot não expõe progresso; usa estado local + vítima)
+  // interrupção de finish visível (servidor expõe progresso em eu.finish;
+  // sem o campo — servidor antigo — cai na estimativa local + vítima)
   if (acabando && eu) {
     const vit = s.players.find((p) => p.id === acabando.alvo);
     const dt = Date.now() - acabando.inicio;
+    const srvFin = eu.finish && eu.finish.target === acabando.alvo ? eu.finish : null;
     if (!vit || (vit.alive === false && !caidoDe(vit))) {
       toast('Finalização concluída.');
       acabando = null;
     } else if (vit && !caidoDe(vit) && vit.alive !== false) {
       toast('Finalização encerrada (alvo levantou).');
       acabando = null;
-    } else if (dt > 6000) {
+    } else if (dt > 6000 && !srvFin) {
       // passou dos 5 s e a vítima segue caída → servidor interrompeu (move/dano/skill/distância)
       toast('Finalização interrompida (você andou, sofreu dano, usou skill ou saiu do alcance).', 'erro');
       acabando = null;
@@ -1931,10 +1933,12 @@ function hudFinish() {
   if (!snap || !myId) { fx.classList.add('oculto'); return; }
   const eu = me();
   const alvo = (window._alvo && snap.players.find((p) => p.id === window._alvo)) || null;
-  // snapshot não expõe progresso do finish; mostra estimativa local de 5 s (acabando)
+  // progresso do finish: servidor (eu.finish.msLeft) quando exposto; senão estimativa local de 5 s (acabando)
   if (acabando) {
     const vitima = snap.players.find((p) => p.id === acabando.alvo);
-    const dt = ((Date.now() - acabando.inicio) / 1000).toFixed(1);
+    const srvMs = eu.finish && eu.finish.target === acabando.alvo && Number.isFinite(eu.finish.msLeft) ? eu.finish.msLeft : null;
+    // msLeft do servidor é RESTANTE; converte p/ decorrido (FINISH_MS=5000 espelha sim.js) p/ exibir 0→5 s como o fallback local.
+    const dt = srvMs !== null ? ((5000 - srvMs) / 1000).toFixed(1) : ((Date.now() - acabando.inicio) / 1000).toFixed(1);
     if (vitima && caidoDe(vitima)) {
       fx.classList.remove('oculto');
       fx.innerHTML = `⏳ Finalizando <b>${esc(vitima.nick)}</b>… ${dt}s/5 s (não ande/não use skill) <button class="mini btn-perigo" id="btn-cancel-finish">Cancelar</button>`;
