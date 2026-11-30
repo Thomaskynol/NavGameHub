@@ -237,7 +237,7 @@ export function OfferTradeModal({
             }
             onConfirm(target, g, w);
           }}>
-            Enviar proposta
+            Enviar {preset ? 'contra-oferta' : 'proposta'}
           </button>
         </>
       }

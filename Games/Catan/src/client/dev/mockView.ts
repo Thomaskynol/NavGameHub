@@ -430,6 +430,30 @@ export function applyMockCommand(view: GameView, payload: { type: string } & Rec
       };
       return { ...base, offers: [...base.offers, offer], history: pushHistory(base, 'trade_proposed', 'Você propôs uma troca.') };
     }
+    case 'counter_offer': {
+      // Espelha o servidor (doCounterOffer): só o destinatário contrapropõe;
+      // troca 1-por-1 (remove a antiga, adiciona a nova em direção contrária)
+      // sem mover recursos (só o accept move). Sem mão p/ o give, sem efeito.
+      const off = base.offers.find((o) => o.id === payload.offerId);
+      if (!off || off.toPlayerId !== YOU) return view;
+      const give = (payload.give ?? {}) as Partial<Record<ResourceKind, number>>;
+      const want = (payload.want ?? {}) as Partial<Record<ResourceKind, number>>;
+      if (Object.values(give).reduce((a, b) => a + (b ?? 0), 0) === 0) return view;
+      if (Object.values(want).reduce((a, b) => a + (b ?? 0), 0) === 0) return view;
+      if (!canAfford(base.you.resources, give)) return view;
+      const next: OfferView = {
+        id: `of-${Date.now()}`,
+        fromPlayerId: YOU,
+        toPlayerId: off.fromPlayerId,
+        give,
+        want,
+      };
+      return {
+        ...base,
+        offers: [...base.offers.filter((o) => o.id !== payload.offerId), next],
+        history: pushHistory(base, 'trade_proposed', 'Você fez uma contra-oferta.'),
+      };
+    }
     case 'respond_trade': {
       const off = base.offers.find((o) => o.id === payload.offerId);
       if (!off) return view;

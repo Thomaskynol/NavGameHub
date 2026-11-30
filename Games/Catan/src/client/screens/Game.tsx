@@ -1,7 +1,7 @@
 // Tela de partida: tabuleiro + mão + painéis + barra de turno + fluxos de dev cards.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DevCardKind, HexId, PlayerId, ResourceKind, EdgeId, VertexId } from '../../shared/constants';
-import type { GameCommand, GameView } from '../../shared/protocol';
+import type { GameCommand, GameView, OfferView } from '../../shared/protocol';
 import { useApp } from '../appContext';
 import { playSfx } from '../audio';
 import Board, { type BoardMode, type BoardPick } from '../board/Board';
@@ -12,7 +12,7 @@ import HandPanel, { canEnterRoadMode } from '../game/HandPanel';
 import PlayersTop from '../game/PlayersTop';
 import ResultScreen from '../game/ResultScreen';
 import { RewardToast } from '../game/RewardToast';
-import SideTabs from '../game/SideTabs';
+import SideTabs, { counterPresetFor } from '../game/SideTabs';
 import Tutorial, { TUTORIAL_STEPS } from '../game/Tutorial';
 import TurnBar from '../game/TurnBar';
 import {
@@ -160,6 +160,7 @@ export default function Game({ mock = false }: { mock?: boolean }) {
   const [drawer, setDrawer] = useState<null | 'left' | 'right'>(null);
   const [tut, setTut] = useState<TutorialFlow>({ step: prefs.tutorialSeen ? -1 : 0 });
   const [offerPreset, setOfferPreset] = useState<{ toPlayerId: PlayerId; give: Partial<Record<ResourceKind, number>>; want: Partial<Record<ResourceKind, number>> } | undefined>();
+  const [counterOfferId, setCounterOfferId] = useState<string | null>(null);
   const [reward, setReward] = useState<{ seq: number; gains: { resource: string; count: number }[] } | null>(null);
   const prodSeenRef = useRef<{ roll: number; res: Record<ResourceKind, number> } | null>(null);
 
@@ -375,6 +376,18 @@ export default function Game({ mock = false }: { mock?: boolean }) {
   const cancelOffer = (offerId: string) => {
     void send({ type: 'cancel_trade', offerId });
   };
+  // Contra-oferta do destinatário: modal pré-preenchido invertido; o confirm
+  // envia `counter_offer {offerId,give,want}` em vez de `propose_trade`.
+  const openCounter = (offer: OfferView) => {
+    setOfferPreset(counterPresetFor(offer));
+    setCounterOfferId(offer.id);
+    setModal('offer');
+  };
+  const closeOfferModal = () => {
+    setModal(null);
+    setOfferPreset(undefined);
+    setCounterOfferId(null);
+  };
   const sendChat = (text: string) => {
     if (mock) return;
     void app.sendLobby({ type: 'chat', text }).then(() => playSfx('chat'));
@@ -508,6 +521,7 @@ export default function Game({ mock = false }: { mock?: boolean }) {
           onTab={setTab}
           onRespond={respondOffer}
           onCancel={cancelOffer}
+          onCounter={openCounter}
           onSendChat={sendChat}
         />
       </div>
@@ -522,6 +536,7 @@ export default function Game({ mock = false }: { mock?: boolean }) {
         onBankTrade={() => setModal('bank')}
         onOfferTrade={() => {
           setOfferPreset(undefined);
+          setCounterOfferId(null);
           setModal('offer');
         }}
         onEndTurn={() => void send({ type: 'end_turn' })}
@@ -548,10 +563,12 @@ export default function Game({ mock = false }: { mock?: boolean }) {
           view={view}
           youId={youId}
           preset={offerPreset}
-          onClose={() => setModal(null)}
+          onClose={closeOfferModal}
           onConfirm={(toPlayerId, give, want) => {
-            setModal(null);
-            void send({ type: 'propose_trade', toPlayerId, give, want });
+            const target = counterOfferId;
+            closeOfferModal();
+            if (target) void send({ type: 'counter_offer', offerId: target, give, want }, 'coins');
+            else void send({ type: 'propose_trade', toPlayerId, give, want });
           }}
         />
       )}

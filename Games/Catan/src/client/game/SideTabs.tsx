@@ -26,12 +26,14 @@ function OfferCard({
   youId,
   onRespond,
   onCancel,
+  onCounter,
 }: {
   offer: OfferView;
   view: GameView;
   youId: PlayerId;
   onRespond(offerId: string, response: 'accept' | 'reject'): void;
   onCancel(offerId: string): void;
+  onCounter(offer: OfferView): void;
 }) {
   const from = view.players.find((p) => p.id === offer.fromPlayerId);
   const to = view.players.find((p) => p.id === offer.toPlayerId);
@@ -64,6 +66,9 @@ function OfferCard({
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => onRespond(offer.id, 'reject')}>
               Recusar
             </button>
+            <button type="button" className="btn btn-sm btn-parchment" onClick={() => onCounter(offer)}>
+              Contrapor
+            </button>
           </>
         )}
         {isMine && (
@@ -77,6 +82,18 @@ function OfferCard({
   );
 }
 
+/**
+ * Preset da contra-oferta p/ o destinatário: inverte give/want da oferta
+ * recebida e endereça ao proponente original (o modal edita antes de enviar).
+ */
+export function counterPresetFor(offer: OfferView): {
+  toPlayerId: PlayerId;
+  give: Partial<Record<ResourceKind, number>>;
+  want: Partial<Record<ResourceKind, number>>;
+} {
+  return { toPlayerId: offer.fromPlayerId, give: { ...offer.want }, want: { ...offer.give } };
+}
+
 interface SideTabsProps {
   view: GameView;
   youId: PlayerId;
@@ -84,10 +101,11 @@ interface SideTabsProps {
   onTab(tab: 'history' | 'chat' | 'offers'): void;
   onRespond(offerId: string, response: 'accept' | 'reject'): void;
   onCancel(offerId: string): void;
+  onCounter(offer: OfferView): void;
   onSendChat(text: string): void;
 }
 
-export default function SideTabs({ view, youId, activeTab, onTab, onRespond, onCancel, onSendChat }: SideTabsProps) {
+export default function SideTabs({ view, youId, activeTab, onTab, onRespond, onCancel, onCounter, onSendChat }: SideTabsProps) {
   const [chatText, setChatText] = useState('');
   const logRef = useRef<HTMLDivElement | null>(null);
   const histRef = useRef<HTMLDivElement | null>(null);
@@ -165,7 +183,7 @@ export default function SideTabs({ view, youId, activeTab, onTab, onRespond, onC
         <div className="side-body">
           {view.offers.length === 0 && <span className="small muted">Nenhuma oferta no momento.</span>}
           {view.offers.map((o) => (
-            <OfferCard key={o.id} offer={o} view={view} youId={youId} onRespond={onRespond} onCancel={onCancel} />
+            <OfferCard key={o.id} offer={o} view={view} youId={youId} onRespond={onRespond} onCancel={onCancel} onCounter={onCounter} />
           ))}
         </div>
       )}
