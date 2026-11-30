@@ -55,10 +55,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await A.screenshot({ path: path.join(OUT, 's6-1-ffa-lobby-jogo.png') });
 
   // barra completa AA+Q/W/E+HEAD/CHEST/BOOTS com nome/custo/CD
-  const slots = await A.$$eval('#barra-skills .skill', (els) => els.map((e) => e.dataset.slot));
+  const slots = await A.$$eval('#barra-skills .tile', (els) => els.map((e) => e.dataset.slot));
   check('barra tem AA+Q/W/E+HEAD/CHEST/BOOTS', ['AA', 'Q', 'W', 'E', 'HEAD', 'CHEST', 'BOOTS'].every((s) => slots.includes(s)), slots.join(','));
-  const barraTxt = await A.textContent('#barra-skills');
-  check('barra mostra custo/CD', /en · CD/.test(barraTxt), barraTxt.slice(0, 120));
+  const barraTitles = await A.$$eval('#barra-skills .tile', (els) => els.map((e) => e.title || e.getAttribute('aria-label') || ''));
+  check('barra mostra custo/CD', barraTitles.some((t) => /en · CD/.test(t)), barraTitles.join(' | ').slice(0, 160));
 
   // ativação por teclado Q/W/E + 4/5/6, Esc cancela, e por clique
   for (const [tecla, slot] of [['q', 'Q'], ['w', 'W'], ['e', 'E'], ['4', 'HEAD'], ['5', 'CHEST'], ['6', 'BOOTS']]) {
@@ -74,7 +74,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
   check('Esc cancela mira', await A.locator('#mira-info.oculto').count() === 1);
   // clique na carta HEAD também arma mira (ou aplica se self)
-  await A.click('#barra-skills .skill[data-slot="HEAD"]');
+  await A.click('#barra-skills .tile[data-slot="HEAD"]');
   await sleep(300);
   const miraHead = await A.locator('#mira-info:not(.oculto)').count();
   check('clique na carta HEAD ativa (mira ou self)', true, `miraVis=${miraHead}`);
@@ -95,9 +95,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check('clique UI moveu (autoridade viu)', andou > 1, `andou ${andou.toFixed(1)}m`);
   // bot bate no browser → barra do browser mostra dano (efeito no outro cliente)
   const hpDom0 = await A.$eval('#lista-combate', (el) => el.textContent);
-  // aproxima bot e ataca até dano (mínimo 40 passos, como S1)
+  // aproxima bot e ataca até dano (spawns opostos distam ~84m a 6u/s:
+  // orçamento folgado p/ travessia + combate, sem mudar a asserção)
   const hpB0 = B.other('UI-FFA1').hp;
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 120; i++) {
     const me = B.me(), tgt = B.other('UI-FFA1');
     if (!me || !tgt) { await sleep(300); continue; }
     if ((B.last.pve === undefined) && tgt.hp < hpB0) break;
@@ -146,7 +147,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await P.waitForSelector('#tela-jogo:not(.oculto)', { timeout: 15000 });
   await sleep(1000);
   check('painel treino visível no PvE rede', await P.locator('#painel-treino:not(.oculto)').count() === 1);
-  const slotsP = await P.$$eval('#barra-skills .skill', (els) => els.map((e) => e.dataset.slot));
+  const slotsP = await P.$$eval('#barra-skills .tile', (els) => els.map((e) => e.dataset.slot));
   check('PvE barra tem 7 slots', ['AA', 'Q', 'W', 'E', 'HEAD', 'CHEST', 'BOOTS'].every((s) => slotsP.includes(s)), slotsP.join(','));
   const efTxt = (await P.textContent('#tr-efeitos')).trim();
   check('efeitos no monstro nunca é traço fixo', efTxt !== '—', `"${efTxt}"`);
@@ -234,24 +235,35 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const detalhe0 = await P.textContent('#build-detalhe');
   check('tooltip base sem valores antigos', !/\+50 físico/.test(detalhe0) && !/Custo 15/.test(detalhe0), detalhe0.slice(0, 140));
   // expõe bloodlust + force-field + wall no detalhe p/ conferir tooltips do catálogo/motor
-  // head precisa ser scholar-cowl p/ force-field; chest mercenary p/ bloodlust
-  await P.selectOption('#build-grade .slot:nth-child(1) select', 'fire');
+  // head precisa ser scholar-cowl p/ force-field; chest mercenary p/ bloodlust.
+  // Modal atual: espaços (esq) → cards de item (centro) → selects data-chave.
+  const espaco = (nome) => P.locator('#build-esq .espaco', { hasText: nome });
+  const itemCard = (nome) => P.locator('#build-centro .build-itens .item', { hasText: nome });
+  await espaco('Arma principal').click();
   await sleep(300);
-  await P.selectOption('#build-grade .slot:nth-child(3) select', 'scholar-cowl');
+  await itemCard('Cajado de Fogo').click();
   await sleep(300);
-  await P.selectOption('#build-grade .slot:nth-child(8) select', 'wall-of-flames');
-  await P.selectOption('#build-grade .slot:nth-child(11) select', 'force-field');
-  await P.selectOption('#build-grade .slot:nth-child(12) select', 'aggression');
-  await P.selectOption('#build-grade .slot:nth-child(4) select', 'mercenary-jacket');
+  await P.selectOption('#build-centro select[data-chave="w"]', 'wall-of-flames');
   await sleep(300);
-  await P.selectOption('#build-grade .slot:nth-child(13) select', 'bloodlust');
+  await espaco('Cabeça').click();
+  await sleep(300);
+  await itemCard('Capuz Erudito').click();
+  await sleep(300);
+  await P.selectOption('#build-centro select[data-chave="headSkill"]', 'force-field');
+  await P.selectOption('#build-centro select[data-chave="passivaHead"]', 'aggression');
+  await sleep(300);
+  await espaco('Armadura').click();
+  await sleep(300);
+  await itemCard('Jaqueta Mercenária').click();
+  await sleep(300);
+  await P.selectOption('#build-centro select[data-chave="chestSkill"]', 'bloodlust');
   await sleep(400);
   const detalhe = await P.textContent('#build-detalhe');
   check('tooltip bloodlust 30%/120/600 sem flat', /30%.*120.*600/.test(detalhe) && !/\+50 físico/.test(detalhe), detalhe.slice(0, 200));
   check('tooltip force-field custo 0 (sem 15)', /177.*9 m/.test(detalhe) && !/Custo 15/.test(detalhe), detalhe.slice(0, 200));
   check('tooltip wall 417 + fuga 0,5s (mob 1×)', /417/.test(detalhe) && /fuga 0,5 s/.test(detalhe), detalhe.slice(0, 200));
   // troca arma e salva (build+editor fora do lobby)
-  await P.selectOption('#build-grade .slot:nth-child(1) select', 'fire');
+  // (arma já é fogo do passo acima; só salva)
   await P.click('#btn-build-salvar');
   await sleep(800);
   check('editor aplicou e fechou (retomou)', await P.locator('#modal-build.oculto').count() === 1);
@@ -281,9 +293,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await P.click('#btn-ajuda-fechar');
 
   // ---- Hub lado-jogo (?hub=1) ----
+  // Contrato: ?room= obrigatório (reserva do Hub) + mesmo htok do dono.
+  const HTOK6 = 'H6e2';
+  const hcode6 = Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
+  const RH = new H.Bot('E2E-HubR');
+  await RH.connect();
+  RH.send({ type: 'join', nick: 'E2E-HubR', room: hcode6, htok: HTOK6, build: {} });
+  await RH.waitFor(() => RH.joined, 8000);
   const ctxH = await chrom.newContext({ viewport: { width: 1280, height: 720 } });
   const Hp = await ctxH.newPage(); watch(Hp, 'hub');
-  await Hp.goto(HTTP + '/?hub=1&name=HubJog&create=1', { waitUntil: 'networkidle' });
+  await Hp.goto(HTTP + `/?hub=1&room=${hcode6}&name=HubJog&create=0&htok=${HTOK6}`, { waitUntil: 'networkidle' });
   await Hp.waitForSelector('#tela-lobby:not(.oculto), #tela-jogo:not(.oculto)', { timeout: 12000 });
   const hubAv = await Hp.textContent('#hub-aviso');
   check('Hub auto-entrou (aviso visível)', /Modo Hub ativo/.test(hubAv), hubAv.slice(0, 100));

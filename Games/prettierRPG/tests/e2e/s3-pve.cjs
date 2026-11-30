@@ -11,7 +11,7 @@ const H = require('./h.cjs');
   H.check('modo pve', S.last.mode === 'pve', S.last.mode);
   S.send({ type: 'ready', ready: true });
   await S.waitFor(() => S.last.state === 'playing', 10000);
-  H.check('treino iniciou', true, 'monster=' + JSON.stringify(S.last.monster && { hp: S.last.monster.hp, alive: S.last.monster.alive }));
+  H.check('treino iniciou (playing)', S.last.state === 'playing', 'monster=' + JSON.stringify(S.last.monster && { hp: S.last.monster.hp, alive: S.last.monster.alive }));
   H.check('monstro vivo no início', S.last.monster && S.last.monster.alive === true);
   H.check('boneco de treino presente', !!S.last.dummy, JSON.stringify(S.last.dummy));
 
@@ -161,7 +161,7 @@ const H = require('./h.cjs');
   if (matou) {
     const tr = Date.now();
     await S.waitFor(() => S.last.monster && S.last.monster.alive, 60000);
-    H.check('monstro renasce (~30s)', true, `respawn em ${((Date.now() - tr) / 1000).toFixed(0)}s`);
+    H.check('monstro renasce (~30s)', S.last.monster && S.last.monster.alive === true && S.last.monster.hp > 0, `respawn em ${((Date.now() - tr) / 1000).toFixed(0)}s hp=${S.last.monster && S.last.monster.hp}`);
     H.check('renascimento zera dano/DPS', (S.last.pve || {}).dmgTotal === 0, 'pve=' + JSON.stringify(S.last.pve));
   }
 

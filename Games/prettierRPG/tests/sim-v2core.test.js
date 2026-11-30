@@ -163,14 +163,24 @@ test('D-bloodthirsty: auto-dano verdadeiro 2,5%/s, sem E = sem efeito', () => {
 
 // ---------- 4.5 custo/recarga ----------
 test('4.5-alvo-inválido-antes não gasta; lançamento-válido-que-errou gasta', () => {
-  const m = arena('2v2', {}, {});
-  // aliado em 2v2: inválido antes -> sem gasto
-  const en0 = m.players.get('p1').energy;
-  m.players.get('p1').team = 0; m.players.get('p2').team = 0;
-  const r = sim.useSkill(m, 'p1', 'Q', 'p2');
-  assert.equal(r.ok, false);
-  assert.equal(m.players.get('p1').energy, en0, 'alvo inválido não gasta energia');
-  assert.ok(!(m.players.get('p1').cd.q > m.time), 'alvo inválido não inicia CD');
+  // 2v2 real (2+2 prontos => playing): Q em ALIADO rejeita pela regra de alvo
+  // (needEnemy), antes de gastar. (Versão antiga usava dupla no mesmo time que
+  // nunca iniciava — a recusa vinha do lobby/Incapaz, não da regra de aliado.)
+  const m = sim.createMatch('A45', { mode: '2v2', durationSec: 300 });
+  sim.joinPlayer(m, 'a1', 'A1', B(), 0); sim.joinPlayer(m, 'a2', 'A2', B(), 0);
+  sim.joinPlayer(m, 'b1', 'B1', B(), 1); sim.joinPlayer(m, 'b2', 'B2', B(), 1);
+  for (const id of ['a1', 'a2', 'b1', 'b2']) sim.setReady(m, id, true);
+  assert.equal(m.state, 'playing', 'pré-condição: 2v2 com 2+2 iniciou');
+  const a1 = m.players.get('a1'), a2 = m.players.get('a2');
+  a1.x = 10; a1.y = 10; a2.x = 11; a2.y = 10; // alcance 3
+  a1.energy = 500;
+  const en0 = a1.energy, hp0 = a2.hp;
+  const r = sim.useSkill(m, 'a1', 'Q', 'a2');
+  assert.equal(r.ok, false, 'Q em aliado 2v2 rejeitado');
+  assert.match(r.error || '', /Aliado/i, 'motivo é a regra de aliado');
+  assert.equal(a1.energy, en0, 'alvo inválido não gasta energia');
+  assert.ok(!(a1.cd.q > m.time), 'alvo inválido não inicia CD');
+  assert.equal(a2.hp, hp0, 'aliado intacto');
   // cone válido que erra (vazio): gasta
   const m2 = arena('ffa', FROST, FROST);
   m2.players.get('p2').x = 80; m2.players.get('p2').y = 80;
@@ -218,14 +228,25 @@ test('5-AA no monstro usa mesmo motor (dmgMul, sem cura fixa)', () => {
   sim.joinPlayer(m, 'p1', 'Solo', B());
   sim.setReady(m, 'p1', true);
   const mo0 = m.monster.hp;
-  m.players.get('p1').x = 58; m.players.get('p1').y = 60;
+  const s = m.players.get('p1');
+  s.x = 58; s.y = 60;
   const r = sim.basicAttack(m, 'p1', '__monster__');
   assert.ok(r.ok, 'AA atinge monstro pelo mesmo motor');
   assert.ok(m.monster.hp < mo0, 'monstro sofreu dano real');
   assert.ok(m.pve.dmgTotal > 0 && m.pve.dmgTotal === mo0 - m.monster.hp, 'stats refletem dano real');
+  const d1 = mo0 - m.monster.hp;
+  const hpAposAA = s.hp;
+  assert.equal(hpAposAA, s.maxHp, 'AA no monstro não cura o atacante (sem cura fixa)');
+  // dmgMul do atacante flui p/ o monstro: +25% adrenalina => +25% dano
+  s.adrenalineUntil = m.time + 9000; s.cd.aa = 0;
+  const mo1 = m.monster.hp;
+  assert.ok(sim.basicAttack(m, 'p1', '__monster__').ok, 'AA com buff atinge');
+  const d2 = mo1 - m.monster.hp;
+  assert.ok(d2 > d1, `buff de dano reflete no monstro (${d1} -> ${d2})`);
+  assert.ok(Math.abs(d2 / d1 - 1.25) < 0.1, `mesmo multiplicador PvP/PvE (x${(d2 / d1).toFixed(2)})`);
 });
 
-test('5-skill de dano atinge monstro; cura atinge boneco com valor real', () => {
+test('5-skill de dano atinge monstro + aplica burn (mesmo motor)', () => {
   const m = sim.createMatch('P', { mode: 'pve' });
   sim.joinPlayer(m, 'p1', 'Solo', B({ weapon: 'fire', q: 'fire-bolt', w: 'flame-blast', e: 'pyroblast' }));
   sim.setReady(m, 'p1', true);
@@ -295,8 +316,7 @@ test('6-finish cancela por ataque e por desconexão; reawaken só caído', () =>
 });
 
 // ---------- Wall: fuga 0,5s (D.4; monstros uma vez por parede) ----------
-test('W-wall-of-flames: burn 417 + fuga 0,5s que interrompe; monstro uma vez', () => {
-  const FIRE = { weapon: 'fire', q: 'fire-bolt', w: 'wall-of-flames', e: 'pyroblast' };
+test('W-wall-of-flames: burn 417 + fuga 0,5s que interrompe; monstro uma vez', () => {  const FIRE = { weapon: 'fire', q: 'fire-bolt', w: 'wall-of-flames', e: 'pyroblast' };
   const m = arena('ffa', FIRE, FIRE);
   const p1 = m.players.get('p1'), p2 = m.players.get('p2');
   // p2 recebe ordem de movimento + perseguição: o toque interrompe ambas
@@ -359,4 +379,49 @@ test('pveReset independente: heal:true zera SÓ cura; sem heal zera SÓ dano', (
   assert.equal(m.pve.dmgTotal, 0, 'sem heal zera dano (2ª metade)');
   assert.deepEqual(m.pve.dmgWindow, [], 'sem heal zera janela do DPS (2ª metade)');
   assert.equal(m.pve.healTotal, 77, 'sem heal PRESERVA cura não-zero');
+});
+
+// ---------- Gap rage-janela: raging-blades (aura 3s, 73/0,5s raio 5m) ----------
+test('rage-janela: nova vítima renova 3s; repetida não; stacks cap 10; fora do raio ileso', () => {
+  const m = sim.createMatch('G', { mode: 'ffa', durationSec: 300 });
+  const R = { weapon: 'battleaxe', q: 'rending-strike', w: 'raging-blades', e: 'blood-bandit' };
+  sim.joinPlayer(m, 'p1', 'Um', B(R));
+  sim.joinPlayer(m, 'p2', 'Dois', B());
+  sim.joinPlayer(m, 'p3', 'Tres', B());
+  sim.joinPlayer(m, 'p4', 'Quatro', B());
+  for (const id of ['p1', 'p2', 'p3', 'p4']) sim.setReady(m, id, true);
+  // ainda em lobby (4 prontos? FFA exige todos): força início se preciso
+  if (m.state !== 'playing') sim.startMatch(m);
+  const p1 = m.players.get('p1'), p2 = m.players.get('p2'),
+    p3 = m.players.get('p3'), p4 = m.players.get('p4');
+  p1.x = 10; p1.y = 10; p2.x = 12; p2.y = 10; // 2m: dentro do raio 5m
+  p3.x = 80; p3.y = 80; // longe: ileso
+  p4.x = 80; p4.y = 70;
+  for (const p of [p1, p2, p3, p4]) { p.energy = 9999; p.protUntil = 0; }
+  assert.ok(sim.useSkill(m, 'p1', 'W', null).ok, 'raging ativa');
+  const t0 = m.time;
+  assert.equal(p1.ragingUntil, t0 + 3000, 'janela 3s ao ativar');
+  const hp2 = p2.hp, hp3 = p3.hp;
+  sim.tick(m, 500); // 1º tick da aura
+  assert.ok(p2.hp < hp2, 'vítima no raio sofre tick 73');
+  assert.equal(p3.hp, hp3, 'fora do raio (5m) ileso');
+  assert.equal(p1.ragingStacks, 1, '1ª vítima nova: 1 stack');
+  assert.equal(p1.ragingUntil, m.time + 3000, 'vítima nova RENOVA a janela');
+  const renova1 = p1.ragingUntil;
+  // repetir SÓ na mesma vítima não renova
+  sim.tick(m, 500);
+  assert.equal(p1.ragingStacks, 1, 'repetir na mesma vítima não empilha');
+  assert.equal(p1.ragingUntil, renova1, 'repetir na mesma vítima NÃO renova a janela');
+  // nova vítima renova de novo; cap em 10
+  p1.ragingStacks = 9;
+  p3.x = 12; p3.y = 11; // entra no raio
+  sim.tick(m, 500);
+  assert.equal(p1.ragingStacks, 10, 'nova vítima empilha até o cap');
+  assert.ok(p1.ragingUntil > renova1, 'nova vítima renova de novo');
+  p4.x = 12; p4.y = 12;
+  sim.tick(m, 500);
+  assert.equal(p1.ragingStacks, 10, 'cap 10 stacks (sem estourar)');
+  // janela expira sem vítima nova: aura encerra e ciclo recomeça
+  sim.tick(m, 10000);
+  assert.ok(!(p1.ragingUntil > m.time), 'janela expira sem vítima nova');
 });
