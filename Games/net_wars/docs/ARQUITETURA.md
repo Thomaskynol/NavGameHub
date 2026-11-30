@@ -13,8 +13,10 @@
 
 ## Protocolo WS (JSON, campos exatos)
 
-C→S: `{"t":"hello","name":"..","room":"ffa1"}` · `{"t":"input","seq":N,"w":0/1,"s":0/1,"yaw":f,"pitch":f,"fire":0/1,"boost":0/1,"w2":0/1}` · `{"t":"ping","t0":ms}`
-S→C: `{"t":"welcome","id":"..","room":".."}` · `{"t":"snapshot", ...campos em findings...}` · `{"t":"event","kind":"kill|pickup|over|respawn","a":"killerId","b":"victimId","scores":{}}` · `{"t":"pong","t0":ms}`
+C→S: `{"t":"hello","name":"..","room":"ffa1"}` · `{"t":"input","seq":N,"w":0/1,"s":0/1,"a":0/1,"d":0/1,"yaw":f,"pitch":f,"roll":f,"dyaw":f,"dpitch":f,"thr":f,"fire":0/1,"boost":0/1,"w2":0/1,"swap":0/1}` · `{"t":"start"}` (host inicia a partida) · `{"t":"ready","v":0/1}` · `{"t":"shuffle"}` (só host, só lobby, só teams) · `{"t":"ping","t0":ms}`
+S→C: `{"t":"welcome","id":"..","room":"..","waitNext":0/1,"resumeToken":".."}` · `{"t":"snapshot",...,"ships":[{...,"waiting":1?,"missileCdS":f,"ready":1?}],...}` · `{"t":"event","kind":"kill|pickup|over|respawn|wave|lock","a":"killerId","b":"victimId","scores":{}}` · `{"t":"pong","t0":ms}`
+
+Modos de pilotagem (input): FP direto — sem `dyaw`/`dpitch`, o servidor copia `yaw`/`pitch` na hora; TP perseguição — com `dyaw`/`dpitch` (desejo do mouse), o nariz persegue com `w_max` autoritativo (`shared/turn.js`, `TP_YAW_RATE`/`TP_PITCH_RATE`), ignorando `yaw`/`pitch` instantâneos. `missileCdS` (restante em segundos, relógio do servidor) é a autoridade da recarga do míssil — o cliente não usa relógio local. `ready` marca pronto no lobby; `waiting` (`waitNext` interno) = late-join aguardando próxima partida/wave, fora de radar/offscreen/lock/dano.
 
 ## Loop autoritativo (20Hz tick / 10Hz snapshot)
 

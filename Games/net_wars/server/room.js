@@ -233,9 +233,10 @@ export class Room {
 
   // Saída explícita (abandono): remove na hora, mas o placar da partida fica
   // registrado (leftScores) — sair não muda abates já conquistados nem o vencedor.
+  // Regra: quem estava presente no over permanece no placar final mesmo sem kills (sair no over não apaga presença nem muda o vencedor).
   leave(id) {
     const s = this.ships.get(id);
-    if (s && !s.bot && (s.kills > 0 || s.deaths > 0)) {
+    if (s && !s.bot && (s.kills > 0 || s.deaths > 0 || this.over)) {
       this.leftScores.set(id, { name: s.name, kills: s.kills, deaths: s.deaths, team: s.team || undefined });
     }
     this.ships.delete(id);

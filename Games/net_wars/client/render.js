@@ -332,7 +332,7 @@ export function createRenderer(getSettings) {
         return 'foe';
       };
       for (const s of snap.ships || []) {
-        if (s.id === myId || s.alive === false) continue;
+        if (s.id === myId || s.alive === false || s.waiting || s.waitNext) continue;
         push(s.x, s.z, s.y > me.y + 8 ? 1 : s.y < me.y - 8 ? -1 : 0, foeOf(s));
       }
       for (const l of snap.lasers || []) push(l.x, l.z, 0, 'shot');

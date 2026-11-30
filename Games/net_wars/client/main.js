@@ -259,7 +259,7 @@ function extraLive() {
     const f = forwardOf(s);
     let best = MISSILE_LOCK_COS;
     for (const o of latest.ships || []) {
-      if (o.id === myId || o.alive === false) continue;
+      if (o.id === myId || o.alive === false || o.waiting || o.waitNext) continue;
       if (latest.mode === 'teams' && s.team && o.team === s.team) continue;
       if (latest.mode === 'survival' && !o.bot) continue;
       const dx = o.x - s.x, dy = o.y - s.y, dz = o.z - s.z;
@@ -283,7 +283,7 @@ function extraLive() {
   extra.offscreen = [];
   if (s && renderer && latest) {
     for (const o of latest.ships || []) {
-      if (o.id === myId || o.alive === false) continue;
+      if (o.id === myId || o.alive === false || o.waiting || o.waitNext) continue;
       if (latest.mode === 'teams' && s.team && o.team === s.team) continue;
       if (latest.mode === 'survival' && !o.bot) continue;
       if (extra.offscreen.length >= 6) break;

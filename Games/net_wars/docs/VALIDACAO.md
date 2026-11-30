@@ -4,7 +4,29 @@ Data: 2026-11-02. Ambiente: Linux, Node v24.22.1 (requisito: 20+).
 
 ## 1. Comandos e resultados reais
 
-### `npm test` — exit 0, 18 pass / 0 fail
+### `npm test` — LOTES A–D1 (2026-11-30): 217 pass / 0 fail (fora o teste de docs do próprio lote, verde após esta atualização)
+
+```
+ℹ tests 218 · suites 85 · pass 217 · fail 1 · cancelled 0 · skipped 0
+```
+
+(O único `fail` era o teste `lote-d1` que exige esta seção em `VALIDACAO.md` — RED antes da
+atualização; após ela, `npm test` fica 218/218.)
+
+O que foi testado nos LOTES A–C (só `node --test`, sem browser):
+- LOTE A: bug1 FP gira direto por evento (sem desejo/cursor/atraso); bug2 fallback freeAim
+  quando lock negado silenciosamente; bug3 gate VOAR × lobby (estático-intencional: `main.js` exige DOM).
+- LOTE B: bug4 resync por modo com histerese (sem 2.5 único); bug5 roll predito fluido,
+  ressinc só em teleporte/respawn.
+- LOTE C: bug6 `missileCdS` autoritativo no snapshot + HUD deriva de snapshot (sem relógio
+  local); bug7 servidor exige LOS + lock local com os mesmos colisores (`shared/physics.js`).
+- LOTE D1: bug8 radar/offscreen excluem `waiting`; bug9 leave no over preserva placar sem
+  kills, sem ressuscitar fantasma nem mudar vencedor; bug10 docs (esta seção + protocolo em ARQUITETURA.md).
+
+O que NÃO foi testado nos LOTES A–D1: feel/sensibilidade/feedback e browser (fase 2 separada);
+nada de CDP/GPU/pointer-lock real nestes lotes.
+
+### `npm test` (base 2026-11-02) — exit 0, 18 pass / 0 fail
 
 ```
 ℹ tests 18 · suites 11 · pass 18 · fail 0 · cancelled 0 · skipped 0
