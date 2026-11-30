@@ -17,21 +17,26 @@ npm install
 # desenvolvimento (servidor :3001 + cliente :5173 com proxy)
 npm run dev
 
-# produção
+# produção (default 8093, igual ao hub/games.json do Hub)
 npm run build          # typecheck + cliente (Vite) + servidor (esbuild → dist/server.mjs)
-npm start              # servidor único entrega API + cliente em PORT (default 3001)
+npm start              # servidor único entrega API + cliente (CATAN_PORT/PORT, default 8093)
 ```
 
-Abra `http://localhost:5173` (dev) ou `http://localhost:3001` (`PORT`, default **3001**) em produção.
+Abra `http://localhost:5173` (dev) ou `http://localhost:8093` (`CATAN_PORT` prevalece sobre `PORT`, default **8093**) em produção.
+
+> Porta no Hub: o `hub/games.json` do Hub aponta o Catan para **8093**. Suba o
+> Catan nessa porta (default) ou ajuste o manifesto do Hub para a porta exposta.
 
 ### Variáveis de ambiente (`.env.example`)
 
 | Variável | Default | Descrição |
 |---|---|---|
-| `PORT` | `3001` | porta HTTP do servidor |
+| `CATAN_PORT` | `8093` (prevalece) | porta HTTP do servidor (vence `PORT` quando ambos definidos) |
+| `PORT` | `8093` | porta HTTP do servidor (dev fixa `3001` via script) |
 | `HOST` | `0.0.0.0` | bind do servidor |
 | `DB_PATH` | `db/catan.db` | arquivo SQLite |
-| `ALLOWED_ORIGIN` | vazio (mesma origem) | origem CORS extra, se houver |
+| `ALLOWED_ORIGIN` | vazio (mesma origem) | origem extra p/ iframe do Hub (ex. `http://<host>:8090`); aceita lista com vírgulas |
+| `HUB_URL` | vazio | atalho somado a `ALLOWED_ORIGIN` para a origem do Hub |
 | `CATAN_TEST_HOOKS` | desligado | **somente testes**: habilita `force_next_dice`, `seed_rng`, `load_near_win_fixture` |
 
 ## Como jogar

@@ -18,7 +18,7 @@ if (!existsSync(join(root, 'dist', 'client', 'index.html'))) {
   process.exit(1);
 }
 
-const port = process.env.PORT ?? '4173';
+const port = process.env.CATAN_PORT ?? process.env.PORT ?? '4173';
 const host = process.env.HOST ?? '127.0.0.1';
 const dbPath = join(root, 'db', `e2e-${process.pid}.db`);
 rmSync(dbPath, { force: true });
@@ -35,6 +35,7 @@ const child = spawn(process.execPath, [serverPath], {
     CATAN_TEST_HOOKS: '1',
     DB_PATH: dbPath,
     PORT: port,
+    CATAN_PORT: port,
     HOST: host,
   },
 });

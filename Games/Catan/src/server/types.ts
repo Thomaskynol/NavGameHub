@@ -4,8 +4,8 @@ export interface ServerConfig {
   port: number;
   host: string;
   dbPath: string;
-  /** Origem permitida para CORS; null = mesma origem. */
-  allowedOrigin: string | null;
+  /** Origens extras permitidas (iframe do Hub); vazio = mesma origem. Sem '*'. */
+  allowedOrigins: string[];
   /** Hooks de teste (CATAN_TEST_HOOKS=1) — nunca ativos em produção normal. */
   testHooks: boolean;
   /** Segredo do Hub (HUB_SECRET); sem ele, /__hub/* responde 403. */

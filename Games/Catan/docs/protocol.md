@@ -66,10 +66,15 @@ Contrato com a frente do Hub (launch passa `&htok=<token>` na URL):
   (com ou sem `htok`). Sala inexistente → `{ ok:true }` (nada a fazer).
 - `GET /__hub/state?room=CODE`: sala aberta → `200` com fase/jogadores **e
   `hubOwner`** (dono opaco do launch; `null` = sem dono/legado);
-  sala fechada/removida → `404 NOT_FOUND`. Como sala fechada é **removida**
-  (código liberado), não há janela `404 → CODE_TAKEN` para o solicitante
-  legítimo além do transitório de propagação (o `close` é síncrono: memória +
-  SQLite na mesma chamada).
+  código nunca usado → `404 NOT_FOUND` (livre); resíduo histórico legado
+  (linha fechada antiga com chat/membros) → `409 CODE_TAKEN` (bloqueado, nunca
+  sobrescrito). Sala fechada pelo `/__hub/close` é **removida**
+  (código liberado) → `404`, e o mesmo código pode ser re-reservado.
+- Retry do Hub (sem mudar o Hub): `CODE_TAKEN` no `create` ou `409` no `state`
+  significa "código de outra partida" → gerar um código novo e repetir o
+  `create` (nunca join cego no código recusado). `403` no `close` significa
+  "outra partida é dona" → não repetir. `404` no `state` após `close` próprio
+  confirma liberação, não erro.
 
 ## Projeções
 

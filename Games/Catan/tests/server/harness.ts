@@ -138,7 +138,7 @@ export interface Harness {
   close(opts?: { keepDb?: boolean }): Promise<void>;
 }
 
-export async function startHarness(opts: { hooks?: boolean; engine?: FakeEngine; dbPath?: string } = {}): Promise<Harness> {
+export async function startHarness(opts: { hooks?: boolean; engine?: FakeEngine; dbPath?: string; allowedOrigins?: string[] } = {}): Promise<Harness> {
   const reused = opts.dbPath !== undefined;
   const dir = reused ? dirname(opts.dbPath as string) : mkdtempSync(join(tmpdir(), 'catan-test-'));
   if (reused) mkdirSync(dir, { recursive: true });
@@ -149,7 +149,7 @@ export async function startHarness(opts: { hooks?: boolean; engine?: FakeEngine;
     port: 0,
     host: '127.0.0.1',
     dbPath,
-    allowedOrigin: null,
+    allowedOrigins: opts.allowedOrigins ?? [],
     testHooks: opts.hooks ?? true,
   };
   const app = createApp({ config, engine });

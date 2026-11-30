@@ -20,13 +20,18 @@ export interface App {
   stop(): Promise<void>;
 }
 
-function buildExpress(config: ServerConfig): Express {
+export function buildExpress(config: ServerConfig): Express {
   const app = express();
   app.disable('x-powered-by');
-  if (config.allowedOrigin) {
+  if (config.allowedOrigins.length > 0) {
+    const allowed = [...config.allowedOrigins];
     app.use((req, res, next) => {
-      res.setHeader('access-control-allow-origin', config.allowedOrigin as string);
-      res.setHeader('vary', 'Origin');
+      const origin = req.headers.origin;
+      // Reflete só origem permitida (mesma origem não precisa de CORS).
+      if (origin && isSocketOriginAllowed(origin, req.headers.host, allowed)) {
+        res.setHeader('access-control-allow-origin', origin);
+        res.setHeader('vary', 'Origin');
+      }
       if (req.method === 'OPTIONS') {
         res.sendStatus(204);
         return;
@@ -52,14 +57,45 @@ function buildExpress(config: ServerConfig): Express {
   return app;
 }
 
+// Caminhos que nunca caem no fallback SPA: transporte Socket.IO e sondas/estado
+// têm handlers próprios (engine.io intercepta /socket.io antes do Express;
+// /health e /__hub/* têm rotas registradas antes do fallback).
+export function shouldSkipSpaFallback(path: string): boolean {
+  return path === '/socket.io' || path.startsWith('/socket.io/') || path === '/health' || path.startsWith('/__hub/');
+}
+
 // SPA fallback por último: após as rotas /__hub/* (senão o catch-all engole GET /__hub/state em produção).
-function attachSpaFallback(app: Express, config: ServerConfig): void {
+export function attachSpaFallback(app: Express, config: ServerConfig): void {
   if (config.nodeEnv !== 'production') return;
   const clientDir = resolve(process.cwd(), 'dist/client');
-  app.get('*', (_req, res) => {
+  app.get('*', (req, res, next) => {
+    // Socket.IO antes do SPA: o fallback nunca responde index.html pelo transporte.
+    if (shouldSkipSpaFallback(req.path)) {
+      next();
+      return;
+    }
     res.setHeader('cache-control', 'no-cache');
     res.sendFile(join(clientDir, 'index.html'));
   });
+}
+
+/** Origens permitidas no handshake: mesma origem (host+porta) + lista
+ *  (ALLOWED_ORIGIN/HUB_URL, ex. iframe do Hub em outra porta). Sem '*':
+ *  origem estranha é recusada. Sem Origin (nativo/testes): aceita. */
+export function isSocketOriginAllowed(
+  origin: string | undefined,
+  host: string | string[] | undefined,
+  allowed: readonly string[],
+): boolean {
+  if (!origin) return true;
+  if (allowed.includes(origin)) return true;
+  const h = Array.isArray(host) ? host[0] : host;
+  if (!h) return false;
+  try {
+    return new URL(origin).host === h;
+  } catch {
+    return false;
+  }
 }
 
 // ---------- Hub (hub/PROTOCOLO.md): estado, fechamento e hooks de teste ----------
@@ -166,18 +202,14 @@ export function createApp(opts: { config: ServerConfig; engine: GameEngineApi })
   const { config, engine } = opts;
   const app = buildExpress(config);
   const httpServer = createServer(app);
-  // allowRequest: mesma origem por padrão; com ALLOWED_ORIGIN, só a origem configurada.
+  // allowRequest: mesma origem + ALLOWED_ORIGIN/HUB_URL (iframe do Hub em
+  // outra porta); origem estranha recusada, sem '*'.
+  const allowed = [...config.allowedOrigins];
   const io: AppIo = new IOServer(httpServer, {
-    cors: { origin: config.allowedOrigin ?? true, credentials: false },
+    cors: { origin: allowed.length > 0 ? allowed : true, credentials: false },
     maxHttpBufferSize: 200_000,
     allowRequest: (req, callback) => {
-      const origin = req.headers.origin;
-      if (!origin) {
-        callback(null, true); // clientes nativos/testes sem Origin
-        return;
-      }
-      const allowed = config.allowedOrigin ?? `http://${req.headers.host ?? ''}`;
-      callback(null, origin === allowed);
+      callback(null, isSocketOriginAllowed(req.headers.origin, req.headers.host, allowed));
     },
   });
   const db = openDb(config.dbPath);

@@ -22,7 +22,7 @@ function makeCtx(db: DatabaseSync, store: Store): { ctx: AppContext; sockets: Ma
   const sessions = new Map<string, AppSocket>();
   const track = new Map<string, { emitted: { ev: string; payload: unknown }[] }>();
   const ctx = {
-    config: { nodeEnv: 'development', port: 0, host: '127.0.0.1', dbPath: ':memory:', allowedOrigin: null, testHooks: false } as AppContext['config'],
+    config: { nodeEnv: 'development', port: 0, host: '127.0.0.1', dbPath: ':memory:', allowedOrigins: [], testHooks: false } as AppContext['config'],
     db,
     store,
     engine: {} as AppContext['engine'],
