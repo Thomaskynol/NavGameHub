@@ -76,7 +76,7 @@ export interface CommandEnvelope {
 // ---------- Lobby ----------
 
 export type LobbyCommand =
-  | { type: 'create_room'; nickname: string; roomName?: string; roomCode?: string; hubToken?: string }
+  | { type: 'create_room'; nickname: string; roomName?: string; roomCode?: string; hubToken?: string; hubExpect?: number }
   | { type: 'join_room'; code: string; nickname: string; hubToken?: string }
   /** Vincula o socket a uma sala+jogador usando o código de recuperação.
    * mode 'resume' = retomar (ex.: atualizar aba); 'takeover' = assumir controle
@@ -117,6 +117,7 @@ export type GameCommand =
   | { type: 'bank_trade'; give: Partial<Record<ResourceKind, number>>; want: Partial<Record<ResourceKind, number>> }
   | { type: 'propose_trade'; toPlayerId: PlayerId; give: Partial<Record<ResourceKind, number>>; want: Partial<Record<ResourceKind, number>> }
   | { type: 'respond_trade'; offerId: OfferId; response: 'accept' | 'reject' }
+  | { type: 'counter_offer'; offerId: OfferId; give: Partial<Record<ResourceKind, number>>; want: Partial<Record<ResourceKind, number>> }
   | { type: 'cancel_trade'; offerId: OfferId };
 
 // ---------- Projeções (público x privado) ----------

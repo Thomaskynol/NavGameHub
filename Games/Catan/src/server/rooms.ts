@@ -32,6 +32,11 @@ export interface Room {
   /** Dono da instância (htok do Hub, '' = sem dono/legado). Protege contra
    * fechamento tardio de outra partida que reutilizou o código. */
   hubToken: string;
+  /** Expect do Hub (?expect=N no create_room): start bloqueado enquanto
+   * membros < hubExpect. Ausente/0 = fluxo direto/legado (sem bloqueio extra).
+   * Somente memória (sem coluna no banco): restart perde o valor.
+   * Opcional para não quebrar literais de teste legados. */
+  hubExpect?: number;
   /** Snapshot canônico; null enquanto lobby. */
   state: GameState | null;
   /** 'lobby' ou a fase do estado do jogo. */
@@ -75,6 +80,7 @@ export class Store {
           name: row.name,
           hostPlayerId: row.host_player_id,
           hubToken: typeof row.hub_token === 'string' ? row.hub_token : '',
+          // sem coluna no banco: restart volta ao legado (sem bloqueio)
           state,
           phase: row.phase,
           boardSeed: row.board_seed,

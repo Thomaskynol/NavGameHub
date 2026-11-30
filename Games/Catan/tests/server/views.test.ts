@@ -84,6 +84,7 @@ describe('view de setup e pendências (motor real)', () => {
       name: 'Sala',
       hostPlayerId: 'p0',
       hubToken: '',
+      hubExpect: 0,
       state,
       phase: state.phase,
       boardSeed: state.boardSeed,

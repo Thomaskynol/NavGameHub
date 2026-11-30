@@ -174,6 +174,7 @@ function RealApp() {
             nickname: params.name,
             roomCode: params.room,
             ...(params.htok ? { hubToken: params.htok } : {}),
+            ...(params.expect > 0 ? { hubExpect: params.expect } : {}),
           });
           if (created.ok && created.session) {
             adoptSession(created.session);

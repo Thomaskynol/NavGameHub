@@ -417,6 +417,7 @@ async function handleLobby(ctx: AppContext, socket: AppSocket, raw: unknown, ack
         name: payload.roomName ?? `Sala de ${payload.nickname}`,
         hostPlayerId: playerId,
         hubToken,
+        hubExpect: payload.hubExpect ?? 0,
         state: null,
         phase: 'lobby',
         boardSeed: '',
@@ -672,6 +673,19 @@ function runLobbyMutation(ctx: AppContext, socket: AppSocket, room: Room, member
       if (!member.isHost) return { ok: false, error: engineError(ERROR_CODES.NOT_HOST, 'Só o anfitrião inicia a partida.') };
       const members = [...room.members.values()];
       if (members.length < MIN_PLAYERS) return { ok: false, error: engineError(ERROR_CODES.NEED_PLAYERS, `São necessários ${MIN_PLAYERS} jogadores.`) };
+      // Expect do Hub (item 12): sala do Hub só libera o start com N presentes.
+      // Fluxo direto (sem hubExpect) segue igual. Nunca expulsa: só bloqueia.
+      const hubExpect = room.hubExpect ?? 0;
+      if (hubExpect > 0 && members.length < hubExpect) {
+        const missing = hubExpect - members.length;
+        return {
+          ok: false,
+          error: engineError(
+            ERROR_CODES.NOT_READY,
+            `Faltam ${missing} jogador${missing > 1 ? 'es' : ''} do Hub (esperados ${hubExpect}).`,
+          ),
+        };
+      }
       if (members.some((m) => !m.ready)) return { ok: false, error: engineError(ERROR_CODES.NOT_READY, 'Todos os jogadores precisam estar prontos.') };
       const boardSeed = payload.boardSeed ?? randomBytes(16).toString('hex');
       let created: GameState;

@@ -1,6 +1,7 @@
 // Validação runtime de payloads de rede. Sem dependências externas.
 import {
   CHAT_MAX_LENGTH,
+  MAX_PLAYERS,
   NICKNAME_MAX_LENGTH,
   PLAYER_COLORS,
   RESOURCE_KINDS,
@@ -141,6 +142,15 @@ export function validateGameCommand(p: unknown): { ok: true; value: GameCommand 
       if (p.response !== 'accept' && p.response !== 'reject') return { ok: false, error: invalid('Resposta deve ser accept ou reject') };
       return { ok: true, value: { type: 'respond_trade', offerId: String(p.offerId), response: p.response } };
     }
+    case 'counter_offer': {
+      const o = checkId(p.offerId, 'Oferta');
+      if (o) return { ok: false, error: invalid(o) };
+      const g = validateResourcePatch(p.give, 'Você oferece');
+      if (!g.ok) return g;
+      const w = validateResourcePatch(p.want, 'Você pede');
+      if (!w.ok) return w;
+      return { ok: true, value: { type: 'counter_offer', offerId: String(p.offerId), give: g.value, want: w.value } };
+    }
     case 'cancel_trade': {
       const o = checkId(p.offerId, 'Oferta');
       return o ? { ok: false, error: invalid(o) } : { ok: true, value: { type: 'cancel_trade', offerId: String(p.offerId) } };
@@ -189,6 +199,15 @@ export function validateLobbyCommand(p: unknown): { ok: true; value: LobbyComman
       if (roomName !== undefined) value.roomName = roomName;
       if (roomCode !== undefined) value.roomCode = roomCode;
       if (hubToken !== undefined) value.hubToken = hubToken;
+      // Expect do Hub (?expect=N): quantos jogadores o Hub espera na sala.
+      // Aceita `hubExpect` (canônico) ou `expect` (alias); 0/ausente = sem Hub.
+      const rawExpect = p.hubExpect !== undefined ? p.hubExpect : p.expect;
+      if (rawExpect !== undefined) {
+        if (!Number.isInteger(rawExpect) || (rawExpect as number) < 0 || (rawExpect as number) > MAX_PLAYERS) {
+          return { ok: false, error: invalid(`Expect do Hub deve ser inteiro entre 0 e ${MAX_PLAYERS}`) };
+        }
+        if ((rawExpect as number) > 0) value.hubExpect = rawExpect as number;
+      }
       return { ok: true, value };
     }
     case 'join_room': {

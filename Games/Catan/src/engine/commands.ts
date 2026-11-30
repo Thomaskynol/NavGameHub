@@ -639,6 +639,42 @@ function doRespondTrade(s: GameState, playerId: PlayerId, offerId: string, respo
   return { ok: true, state: s };
 }
 
+/**
+ * Contra-oferta atômica: o destinatário substitui a oferta recebida por uma
+ * nova em direção contrária (de volta ao proponente original). Todas as
+ * validações ocorrem antes de qualquer mutação; falha => clone descartado
+ * (ofertas, recursos e versão intactos). Sucesso => troca 1-por-1: remove a
+ * antiga e adiciona a nova, sem mover recursos (só na aceitação).
+ */
+function doCounterOffer(s: GameState, playerId: PlayerId, offerId: string, giveRaw: Patch, wantRaw: Patch): EngineResult {
+  const offer = s.offers.find((o) => o.id === offerId);
+  if (!offer) return fail(ERROR_CODES.OFFER_EXPIRED, 'Esta oferta não está mais disponível.');
+  if (offer.toPlayerId !== playerId) return fail(ERROR_CODES.TRADE_NOT_AVAILABLE, 'Somente o destinatário pode contrapropor esta oferta.');
+  const give = normalizePatch(giveRaw);
+  const want = normalizePatch(wantRaw);
+  if (!give || !want || patchTotal(give) === 0 || patchTotal(want) === 0) {
+    return fail(ERROR_CODES.INVALID_TRADE, 'Contra-oferta inválida: informe o que oferece e o que pede.');
+  }
+  for (const k of Object.keys(give)) {
+    if (k in want) return fail(ERROR_CODES.INVALID_TRADE, 'Proibido oferecer e pedir o mesmo recurso.');
+  }
+  const me = playerById(s, playerId);
+  if (!me) return fail(ERROR_CODES.INVALID_STATE, 'Jogador não encontrado.');
+  if (!hasResources(me, give)) return fail(ERROR_CODES.INSUFFICIENT_RESOURCES, 'Você não tem os recursos da contra-oferta.');
+  if (!playerById(s, offer.fromPlayerId)) return fail(ERROR_CODES.INVALID_STATE, 'Jogador não encontrado.');
+  if (s.offers.filter((o) => o.fromPlayerId === playerId).length >= MAX_ACTIVE_OFFERS) {
+    return fail(ERROR_CODES.TRADE_NOT_AVAILABLE, `Máximo de ${MAX_ACTIVE_OFFERS} ofertas ativas por jogador.`);
+  }
+  // Tudo válido: troca 1-por-1 (o cancelamento sai primeiro para o id novo
+  // seguir o padrão `offer-<seq>` do evento que o anuncia).
+  pushPublic(s, { type: 'trade_cancelled', playerId: offer.fromPlayerId, offerId });
+  const newId = `offer-${s.historySeq + 1}`;
+  s.offers = s.offers.filter((o) => o.id !== offerId);
+  s.offers.push({ id: newId, fromPlayerId: playerId, toPlayerId: offer.fromPlayerId, give, want });
+  pushPublic(s, { type: 'trade_proposed', playerId, toPlayerId: offer.fromPlayerId, offerId: newId });
+  return { ok: true, state: s };
+}
+
 function doCancelTrade(s: GameState, playerId: PlayerId, offerId: string): EngineResult {
   const offer = s.offers.find((o) => o.id === offerId);
   if (!offer) return fail(ERROR_CODES.OFFER_EXPIRED, 'Esta oferta não está mais disponível.');
@@ -709,8 +745,9 @@ function run(s: GameState, playerId: PlayerId, cmd: GameCommand, deps: { rng: Ra
       }
     }
     case 'action': {
-      // Resposta de oferta: qualquer adversário designado (não precisa ser o ativo).
+      // Resposta/contra-oferta: qualquer adversário designado (não precisa ser o ativo).
       if (cmd.type === 'respond_trade') return doRespondTrade(s, playerId, cmd.offerId, cmd.response);
+      if (cmd.type === 'counter_offer') return doCounterOffer(s, playerId, cmd.offerId, cmd.give, cmd.want);
       if (!requireActive(s, playerId)) return notYourTurn();
       switch (cmd.type) {
         case 'build_road':
