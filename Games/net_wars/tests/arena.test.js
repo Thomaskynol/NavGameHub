@@ -230,9 +230,12 @@ describe('survival: waves infinitas + derrota', () => {
 });
 
 describe('sala: 12 vagas, reconnect 30s, proteção', () => {
-  it('13ª conexão rejeitada', () => {
+  it('13ª conexão rejeitada (cap fixo em 12, sem tautologia com a constante)', () => {
+    // M31: iterar até MAX_PLAYERS importado prova só coerência interna —
+    // com cap 99 o teste passava. O requisito é 12 vagas: trava o literal.
+    assert.equal(MAX_PLAYERS, 12, 'contrato de capacidade: 12 humanos por sala');
     const r = new Room('full', 300);
-    for (let i = 0; i < MAX_PLAYERS; i++) {
+    for (let i = 0; i < 12; i++) {
       assert.ok(r.join(`p${i}`, `n${i}`, '#ffffff').ok);
     }
     assert.equal(r.join('p13', 'x', '#ffffff').error, 'FULL');

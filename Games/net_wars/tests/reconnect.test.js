@@ -49,7 +49,9 @@ describe('retry policy (a): pre-WELCOME close conta, sucesso pós-WELCOME zera',
     assert.deepEqual(fired.map(([i]) => i), [0, 1, 2], 'os 3 retries disparam');
     for (const [i, el] of fired) {
       const want = 20 * (2 ** i);
-      assert.ok(el >= want && el < want + 25, `backoff ${i + 1} ≈ ${want}ms (veio ${el}ms)`);
+      // timer pode disparar ~1ms cedo (Date.now vs setTimeout); tolerância só
+      // p/ baixo, proporção 1x/2x/4x segue exigida pelo teto + ordem.
+      assert.ok(el >= want - 5 && el < want + 25, `backoff ${i + 1} ≈ ${want}ms (veio ${el}ms)`);
     }
     assert.ok(pol.exhausted(), 'após 3 closes pré-WELCOME, esgotado');
     assert.ok(!pol.arm(() => fired.push([99, 0])), '4ª tentativa não arma');

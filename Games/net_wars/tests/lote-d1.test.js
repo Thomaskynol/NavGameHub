@@ -9,17 +9,22 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const src = (p) => readFileSync(path.join(root, p), 'utf8');
 
 describe('LOTE D1 bug8: radar/offscreen excluem waiting', () => {
-  it('render.js radar() filtra waiting além de alive===false', () => {
+  it('render.js radar() filtra waiting E waitNext (cada filtro pego separado)', () => {
     const code = src('client/render.js');
     const m = code.match(/radar\(snap, myId\)[\s\S]*?return out;/);
     assert.ok(m, 'radar() não encontrado');
-    assert.ok(/waitNext|waiting/.test(m[0]), 'radar() não exclui waiting (waitNext)');
+    // M9: remover `s.waiting` mantendo `s.waitNext` passava no teste antigo
+    // (alternância frouxa); cada filtro é exigido pelo seu próprio nome.
+    assert.ok(/s\.waiting/.test(m[0]), 'radar() não filtra s.waiting (aguardando próxima)');
+    assert.ok(/s\.waitNext/.test(m[0]), 'radar() não filtra s.waitNext (legado)');
   });
-  it('main.js offscreen filtra waiting além de alive===false', () => {
+  it('main.js offscreen filtra waiting E waitNext (cada filtro pego separado)', () => {
     const code = src('client/main.js');
     const m = code.match(/extra\.offscreen = \[\];[\s\S]*?extra\.offscreen\.push/);
     assert.ok(m, 'bloco offscreen não encontrado');
-    assert.ok(/waitNext|waiting/.test(m[0]), 'offscreen não exclui waiting (waitNext)');
+    // M15: remover `o.waiting` mantendo `o.waitNext` passava no teste antigo.
+    assert.ok(/o\.waiting/.test(m[0]), 'offscreen não filtra o.waiting (aguardando próxima)');
+    assert.ok(/o\.waitNext/.test(m[0]), 'offscreen não filtra o.waitNext (legado)');
   });
 });
 
