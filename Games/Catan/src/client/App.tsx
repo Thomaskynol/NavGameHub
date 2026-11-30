@@ -9,7 +9,7 @@ import { ConflictDialog, ReplacedDialog, RulesModal, SessionModal } from './game
 import Game from './screens/Game';
 import Home from './screens/Home';
 import Lobby from './screens/Lobby';
-import { clearActiveSession, loadActiveSession, loadPrefs, parseHubParams, savePrefs, saveSession, type HubParams, type Prefs, type StoredSession } from './session';
+import { clearActiveSession, buildResumeBindCommand, deactivateActiveSession, loadActiveSession, loadPrefs, parseHubParams, savePrefs, saveSession, type HubParams, type Prefs, type StoredSession } from './session';
 
 interface ToastItem {
   id: number;
@@ -84,6 +84,15 @@ function RealApp() {
   const [hub] = useState<HubParams | null>(() => parseHubParams(window.location.search));
   const [hubState, setHubState] = useState<'joining' | 'waiting' | 'failed' | 'done'>('joining');
   const [hubError, setHubError] = useState('');
+  // Guardas do re-bind automático (lidos dentro do handler estável de connect).
+  const conflictRef = useRef(false);
+  const hubStateRef = useRef(hubState);
+  useEffect(() => {
+    conflictRef.current = state.conflict !== null || state.replaced !== null;
+  }, [state.conflict, state.replaced]);
+  useEffect(() => {
+    hubStateRef.current = hubState;
+  }, [hubState]);
 
   const toast = useCallback((kind: ToastKind, text: string) => {
     const id = ++toastId.current;
@@ -106,6 +115,29 @@ function RealApp() {
     saveSession(stored);
     dispatch({ type: 'patch', patch: { session: stored, screen: 'lobby', conflict: null } });
   }, []);
+
+  // Re-bind da sessão guardada (boot e todo reconnect): retoma com o mesmo
+  // recoveryCode, sem criar um novo jogador.
+  const tryBind = useCallback(
+    async (socket: CatanSocket, sess: StoredSession, mode: 'resume' | 'takeover') => {
+      const res = await emitLobbyCommand(socket, buildResumeBindCommand(sess, mode)).catch(() => null);
+      if (!res) return;
+      if (res.ok && res.session) {
+        adoptSession(res.session);
+        return;
+      }
+      if (!res.ok) {
+        if (res.error.code === 'SESSION_CONFLICT') {
+          dispatch({ type: 'patch', patch: { conflict: { roomCode: sess.roomCode, playerId: sess.playerId } } });
+          return;
+        }
+        clearActiveSession();
+        dispatch({ type: 'patch', patch: { session: null, screen: 'home' } });
+        toast('info', 'Não foi possível retomar a sessão. Entre na sala de novo.');
+      }
+    },
+    [adoptSession, toast],
+  );
 
   // Entrada automática do modo Hub: cria (create=1) ou entra (create=0) na sala
   // indicada, com o apelido do Hub. Sem prompt de apelido, sem tela inicial.
@@ -227,9 +259,11 @@ function RealApp() {
     if (socket && socket.connected) {
       emitLobbyCommand(socket, { type: 'leave_room' }).catch(() => {});
     }
-    clearActiveSession();
+    // shortcut: mantém o recovery guardado — o rejoin via "recuperar sessão" continua possível.
+    const kept = deactivateActiveSession();
     dispatch({ type: 'patch', patch: { session: null, view: null, screen: 'home', replaced: null, conflict: null } });
-  }, []);
+    if (kept) toast('info', 'Código de recuperação mantido — use "recuperar sessão" para voltar.');
+  }, [toast]);
 
   // ----- socket + boot -----
   useEffect(() => {
@@ -257,42 +291,25 @@ function RealApp() {
       // O estado novo (com connected) chega logo em seguida via `state`.
     });
 
-    // Boot: tenta retomar sessão ativa desta aba (só fora do modo Hub —
-    // o Hub tem seu próprio fluxo de entrada, sem prompt de apelido).
-    const sess = loadActiveSession();
-    if (!hub && sess) {
-      const tryBind = async (mode: 'resume' | 'takeover') => {
-        const res = await emitLobbyCommand(socket, {
-          type: 'bind_session',
-          code: sess.roomCode,
-          recoveryCode: sess.recoveryCode,
-          mode,
-        }).catch(() => null);
-        if (!res) return;
-        if (res.ok && res.session) {
-          adoptSession(res.session);
-          return;
-        }
-        if (!res.ok) {
-          if (res.error.code === 'SESSION_CONFLICT') {
-            dispatch({ type: 'patch', patch: { conflict: { roomCode: sess.roomCode, playerId: sess.playerId } } });
-            return;
-          }
-          clearActiveSession();
-          dispatch({ type: 'patch', patch: { session: null, screen: 'home' } });
-          toast('info', 'Não foi possível retomar a sessão. Entre na sala de novo.');
-        }
-      };
-      const onConnect = () => void tryBind('resume');
-      if (socket.connected) onConnect();
-      else socket.once('connect', onConnect);
-    }
+    // Re-bind em todo (re)connect: o bind inicial era `once` e se perdia no
+    // reconnect do socket.io (AUTH_REQUIRED fantasma). Fora do joining do Hub
+    // (fluxo próprio), retoma a sessão guardada desta aba.
+    const onConnect = () => {
+      if (conflictRef.current) return;
+      if (hub && hubStateRef.current === 'joining') return;
+      const s = loadActiveSession();
+      if (!s) return;
+      void tryBind(socket, s, 'resume');
+    };
+    if (socket.connected) onConnect();
+    socket.on('connect', onConnect);
 
     return () => {
+      socket.off('connect', onConnect);
       socket.disconnect();
       socketRef.current = null;
     };
-  }, []);
+  }, [hub, tryBind]);
 
   // Modo Hub: ao conectar, cria ou entra na sala indicada (sem tela inicial).
   useEffect(() => {

@@ -91,7 +91,7 @@ export default function Lobby() {
                   Código de recuperação
                 </div>
                 <div className="small" style={{ wordBreak: 'break-all', maxWidth: 380 }}>
-                  {session?.recoveryCode ? `${session.recoveryCode.slice(0, 18)}…` : '—'}
+                  {session?.recoveryCode ?? '—'}
                 </div>
               </div>
               <CopyButton text={session?.recoveryCode ?? ''} label="Copiar recuperação" />

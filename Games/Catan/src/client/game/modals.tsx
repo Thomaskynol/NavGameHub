@@ -1,5 +1,5 @@
 // Modais do jogo: banco, trocas, descarte, dev cards, regras, sessão, conflitos.
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { COSTS, RESOURCE_KINDS, type ResourceKind, type PlayerId } from '../../shared/constants';
 import type { GameView } from '../../shared/protocol';
 import { bestBankRate } from '../board/legalClient';
@@ -437,7 +437,6 @@ export function RulesModal({ onClose }: { onClose(): void }) {
 
 export function SessionModal({ roomCode, recoveryCode, onClose }: { roomCode: string; recoveryCode: string; onClose(): void }) {
   const [copied, setCopied] = useState(false);
-  const short = useMemo(() => recoveryCode.slice(0, 24) + '…', [recoveryCode]);
   return (
     <Modal title="Minha sessão" onClose={onClose}>
       <div className="col">
@@ -451,7 +450,7 @@ export function SessionModal({ roomCode, recoveryCode, onClose }: { roomCode: st
         <div className="field">
           <label>Código de recuperação</label>
           <div className="small" style={{ wordBreak: 'break-all', background: '#fff8e8', padding: 10, borderRadius: 8, border: '1px solid var(--parchment-shadow)' }}>
-            {short}
+            {recoveryCode}
           </div>
         </div>
         <button

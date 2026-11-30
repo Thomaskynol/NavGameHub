@@ -127,11 +127,14 @@ describe('autenticação e sessão', () => {
       };
       sockets[2].on('presence', check);
     });
+    const syncedP = nextViewMatching(sockets[2], (v) => v.players[0]?.connected === false);
     sockets[0].disconnect();
     await presenceP;
     // Jogador permanece no jogo: comandos seguem e a view ainda tem 3 jogadores.
-    const viewP = nextViewMatching(sockets[2], (v) => v.version === 1);
-    const roll = await cmd(sockets[2], { type: 'roll_dice' }, { baseVersion: 0 });
+    // (A saída do dono do turno avança o jogo — usa a versão corrente do skip.)
+    const synced = await syncedP;
+    const viewP = nextViewMatching(sockets[2], (v) => v.version === synced.version + 1);
+    const roll = await cmd(sockets[2], { type: 'roll_dice' }, { baseVersion: synced.version });
     expect(roll.ok).toBe(true);
     const view = await viewP;
     expect(view.players.length).toBe(3);

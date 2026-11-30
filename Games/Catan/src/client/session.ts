@@ -1,5 +1,7 @@
 // Sessão por sala (sessionStorage, por aba) + preferências (localStorage).
 
+import type { LobbyCommand } from '../shared/protocol';
+
 export interface HubParams {
   room: string;
   name: string;
@@ -71,6 +73,14 @@ export function saveSession(s: StoredSession): void {
   sessionStorage.setItem(ACTIVE_KEY, s.roomCode.toUpperCase());
 }
 
+/**
+ * Comando de re-bind da sessão guardada (reconnect): retoma com o mesmo
+ * recoveryCode, sem criar um novo jogador. Usado no (re)connect do socket.
+ */
+export function buildResumeBindCommand(s: StoredSession, mode: 'resume' | 'takeover' = 'resume'): LobbyCommand {
+  return { type: 'bind_session', code: s.roomCode, recoveryCode: s.recoveryCode, mode };
+}
+
 export function loadSession(code: string): StoredSession | null {
   try {
     const raw = sessionStorage.getItem(roomKey(code));
@@ -90,6 +100,17 @@ export function clearActiveSession(): void {
   const code = sessionStorage.getItem(ACTIVE_KEY);
   if (code) sessionStorage.removeItem(roomKey(code));
   sessionStorage.removeItem(ACTIVE_KEY);
+}
+
+/**
+ * Sai da sala ativa sem apagar o recovery guardado (leave preserva o rejoin).
+ * Limpa só o ponteiro da sala ativa; a sessão por sala continua em storage
+ * para "recuperar sessão" na Home. Devolve a sessão que estava ativa (ou null).
+ */
+export function deactivateActiveSession(): StoredSession | null {
+  const sess = loadActiveSession();
+  sessionStorage.removeItem(ACTIVE_KEY);
+  return sess;
 }
 
 export function loadPrefs(): Prefs {

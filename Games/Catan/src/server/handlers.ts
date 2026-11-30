@@ -143,6 +143,121 @@ function sessionPayload(room: Room, member: Member, recoveryCode: string): Sessi
   return { roomCode: room.code, roomName: room.name, playerId: member.playerId, recoveryCode, isHost: member.isHost };
 }
 
+/** Jogador corrente no estado (espelha engine/legal.currentActorId sem puxar o motor). */
+function stateActorId(st: GameState): string | null {
+  if (st.phase === 'setup_settlement' || st.phase === 'setup_road') {
+    return st.setup.queue[st.setup.pos] ?? null;
+  }
+  return st.players[st.activeIndex]?.id ?? null;
+}
+
+function persistAndBroadcastSkip(ctx: AppContext, room: Room, next: GameState): void {
+  try {
+    tx(ctx.db, () =>
+      persistRoomUpdate(ctx.db, {
+        roomCode: room.code,
+        phase: next.phase,
+        version: next.version,
+        stateJson: JSON.stringify(next),
+        updatedAt: Date.now(),
+      }),
+    );
+  } catch (err) {
+    logError('skip_failed', { roomCode: room.code, message: err instanceof Error ? err.message : String(err) });
+    return;
+  }
+  room.state = next;
+  room.phase = next.phase;
+  room.updatedAt = Date.now();
+  broadcastRoom(ctx, room);
+}
+
+/** Avanço forçado mínimo quando o motor não aceita end_turn na fase atual. */
+function forcedAdvance(st: GameState, leaverId: string): GameState {
+  const s = structuredClone(st);
+  if (s.phase === 'setup_settlement' || s.phase === 'setup_road') {
+    // Desfaz assentamento pela metade (sem a estrada): a peça volta ao suprimento.
+    if (s.phase === 'setup_road' && s.setup.lastSettlementVertex) {
+      const at = s.setup.queue[s.setup.pos];
+      s.buildings = s.buildings.filter((b) => !(b.vertexId === s.setup.lastSettlementVertex && b.playerId === at));
+      const owner = s.players.find((p) => p.id === at);
+      if (owner) owner.pieces.settlements += 1;
+      s.setup.lastSettlementVertex = null;
+    }
+    while (s.setup.pos < s.setup.queue.length && s.setup.queue[s.setup.pos] === leaverId) {
+      s.setup.pos += 1;
+    }
+    if (s.setup.pos >= s.setup.queue.length) {
+      s.phase = 'pre_roll';
+      s.activeIndex = 0;
+    } else {
+      s.phase = 'setup_settlement';
+      s.setup.lastSettlementVertex = null;
+      const idx = s.players.findIndex((p) => p.id === s.setup.queue[s.setup.pos]);
+      if (idx >= 0) s.activeIndex = idx;
+    }
+    s.version = st.version + 1;
+    return s;
+  }
+  s.offers = s.offers.filter((o) => o.fromPlayerId !== leaverId);
+  const me = s.players.find((p) => p.id === leaverId);
+  if (me) {
+    me.boughtThisTurn = [];
+    me.playedActionCardThisTurn = false;
+  }
+  s.activeIndex = (s.activeIndex + 1) % s.players.length;
+  s.phase = 'pre_roll';
+  s.pending = null;
+  s.returnPhase = null;
+  s.version = st.version + 1;
+  return s;
+}
+
+/**
+ * Saída em partida sem fantasma: se quem saiu era o dono do turno (ou segurava
+ * um descarte), o turno avança — tenta end_turn pelo motor e, se inválido na
+ * fase, avança de forma forçada mínima. Nunca expulsa: o membro permanece na
+ * sala e o recovery continua válido para voltar.
+ */
+function advancePastLeaver(ctx: AppContext, room: Room, leaverId: string): void {
+  const st = room.state;
+  if (!st || st.phase === 'game_over') return;
+  let base: GameState = st;
+  let changed = false;
+  // Fantasma não segura descarte: remove o leaver da espera (fim => ladrão, como no motor).
+  if (base.pending?.type === 'discard' && base.pending.waitingOn.includes(leaverId)) {
+    const s = structuredClone(base);
+    const pending = s.pending;
+    if (pending?.type === 'discard') {
+      pending.waitingOn = pending.waitingOn.filter((id) => id !== leaverId);
+      if (pending.waitingOn.length === 0) {
+        s.phase = 'robber';
+        s.pending = { type: 'robber' };
+      }
+      s.version = base.version + 1;
+      base = s;
+      changed = true;
+    }
+  }
+  if (stateActorId(base) !== leaverId) {
+    if (changed) persistAndBroadcastSkip(ctx, room, base);
+    return;
+  }
+  // Dono do turno: tenta passar pelo motor na conta do próprio leaver.
+  const attempted = ctx.engine.applyCommand(base, leaverId, { type: 'end_turn' }, { rng: roomRng(room) });
+  if (attempted.ok) {
+    base = { ...attempted.state, version: base.version + 1 };
+    changed = true;
+  }
+  if (stateActorId(base) === leaverId) {
+    base = forcedAdvance(base, leaverId);
+    changed = true;
+  }
+  if (!changed) return;
+  // Um único bump de versão por skip (um broadcast): normaliza o intermediário do motor.
+  persistAndBroadcastSkip(ctx, room, { ...base, version: st.version + 1 });
+}
+
 function checkChatRate(ctx: AppContext, playerId: string): boolean {
   const now = Date.now();
   const window = (ctx.chatRate.get(playerId) ?? []).filter((t) => now - t < CHAT_RATE_LIMIT.windowMs);
@@ -575,6 +690,8 @@ function runLobbyMutation(ctx: AppContext, socket: AppSocket, room: Room, member
         unbindSocket(ctx, socket);
         member.connected = false;
         emitPresence(ctx, room, member.playerId, false);
+        // shortcut: fantasma nunca trava a mesa — dono do turno sai => passa a vez.
+        advancePastLeaver(ctx, room, member.playerId);
         return { ok: true };
       }
       const wasHost = member.isHost;
@@ -924,6 +1041,8 @@ function onDisconnect(ctx: AppContext, socket: AppSocket): void {
   if (!room || !member) return;
   member.connected = false;
   emitPresence(ctx, room, member.playerId, false);
+  // shortcut: queda do dono do turno em partida avança o jogo (sem fantasma).
+  if (room.state !== null) advancePastLeaver(ctx, room, member.playerId);
 }
 
 export function attachSocket(ctx: AppContext): void {
