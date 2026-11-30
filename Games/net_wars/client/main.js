@@ -7,8 +7,8 @@ import { createRenderer } from './render.js';
 import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
 import { initHub, hubParams, shouldAutoEnter } from './hub.js';
-import { MISSILE_COOLDOWN_S, LASER_COOLDOWN_S, RESPAWN_S, MISSILE_LOCK_RANGE, MISSILE_LOCK_COS, MAX_PLAYERS, MAX_SPEED, ACCEL, BOOST_MULT, STATION, ASTEROIDS, AIM_EDGE_MARGIN } from '../shared/constants.js';
-import { pushOutOfObstacles, freeDistAlongRay } from '../shared/physics.js';
+import { LASER_COOLDOWN_S, RESPAWN_S, MISSILE_LOCK_RANGE, MISSILE_LOCK_COS, MAX_PLAYERS, MAX_SPEED, ACCEL, BOOST_MULT, BOOST_MAX, STATION, ASTEROIDS, AIM_EDGE_MARGIN } from '../shared/constants.js';
+import { pushOutOfObstacles, freeDistAlongRay, segHitsSphere, obstacles } from '../shared/physics.js';
 import { forward } from '../shared/orient.js';
 import { ballWorld, AIM_MAX_DIST, AIM_MIN_DIST } from '../shared/turn.js';
 
@@ -65,7 +65,6 @@ let waiting = false; // late-join aguardando próxima partida/wave
 let lastBoundWarn = 0;
 let deathAt = 0;
 let countdownDone = false;
-let lastMissileAt = 0;
 let lastLaserAt = 0; // gate do laser (áudio): variável declarada — método
 // onFired NÃO binda o próprio nome, `onFired._laser` era ReferenceError (P0-3)
 let lastOver = null;
@@ -154,7 +153,7 @@ function startConn(retry = false) {
         lastLaserAt = now;
         audio.laser();
       }
-      if (m.w2) { lastMissileAt = now; audio.missile(); }
+      if (m.w2) audio.missile(); // HUD da recarga vem do snapshot (missileCdS), sem relógio local
       if (m.swap) audio.click();
     },
     onSnap(m) {
@@ -234,6 +233,15 @@ function forwardOf(s) {
   return { x: -Math.sin(s.yaw) * cp, y: Math.sin(s.pitch), z: -Math.cos(s.yaw) * cp };
 }
 
+// LOTE C bug7: mesma regra do servidor (room.js losBlocked): segmento s→o
+// contra STATION/ASTEROIDS via shared/physics.js — sem ◉ LOCK através de rocha.
+function losBlocked(ax, ay, az, bx, by, bz) {
+  for (const o of obstacles()) {
+    if (segHitsSphere(ax, ay, az, bx, by, bz, o.x, o.y, o.z, o.r)) return true;
+  }
+  return false;
+}
+
 // Predição local 60fps da nave própria (mesma convergência do servidor:
 // ACCEL/MAX_SPEED/BOOST_MULT). O snapshot (10Hz) só corrige divergência grande,
 // teleporte ou respawn — a câmera nunca usa posição de 10Hz direto.
@@ -245,7 +253,7 @@ let pred = null; // {x,y,z,vx,vy,vz} | null
 
 function extraLive() {
   const s = me();
-  // lock informativo (mesma regra do servidor: 12°, 140m, sem aliados) — sem assistência
+  // lock informativo (mesma regra do servidor: 12°, 140m, sem aliados, COM LOS) — sem assistência
   let lock = 'none';
   if (s && latest && s.alive !== false) {
     const f = forwardOf(s);
@@ -258,16 +266,19 @@ function extraLive() {
       const d = Math.hypot(dx, dy, dz);
       if (d > MISSILE_LOCK_RANGE || d < 1) continue;
       const dot = (dx * f.x + dy * f.y + dz * f.z) / d;
-      if (dot > best) best = dot;
+      if (dot <= best) continue;
+      // LOTE C bug7: mesmos colisores do servidor (shared/physics.js) — sem ◉ LOCK através de rocha
+      if (losBlocked(s.x, s.y, s.z, o.x, o.y, o.z)) continue;
+      best = dot;
     }
     lock = best > MISSILE_LOCK_COS ? 'on' : 'none';
     if (lock === 'on' && !extra._wasLock) audio.lockOn();
     extra._wasLock = lock === 'on';
   }
   extra.lock = lock;
-  extra.boost = 1;
-  extra.missileCd = Math.max(0, MISSILE_COOLDOWN_S - (performance.now() - lastMissileAt) / 1000);
-  if (!lastMissileAt) extra.missileCd = 0;
+  // LOTE C bug6: boost/míssil são autoridade do snapshot (sem relógio local sob lag).
+  extra.boost = s ? (s.boost ?? BOOST_MAX) / BOOST_MAX : 1;
+  extra.missileCd = Math.max(0, s?.missileCdS ?? 0);
   extra.radar = renderer && latest ? renderer.radar(latest, myId) : [];
   extra.offscreen = [];
   if (s && renderer && latest) {

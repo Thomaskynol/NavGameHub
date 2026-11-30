@@ -843,6 +843,11 @@ export class Room {
         x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, roll: s.roll,
         hp: s.hp, alive: s.alive, shield: s.shield, boost: Math.round(s.boost),
         weapon: s.weapon, warn: s.warn || undefined, ready: !!s.ready || undefined,
+        // LOTE C bug6: recarga do míssil é autoridade do servidor (como endsInS):
+        // restante em segundos calculado com o relógio do servidor; o cliente
+        // NÃO usa performance.now-lastMissileAt (mente sob lag). Sem expor
+        // missileReadyAt absoluto (relógio do servidor não sai no snapshot).
+        missileCdS: Math.max(0, (s.missileReadyAt - now) / 1000),
         effects: Object.keys(s.effects).filter((k) => s.effects[k] > now),
       })),
       lasers: this.lasers.map((l) => ({ id: l.id, x: l.x, y: l.y, z: l.z, dx: l.dx, dy: l.dy, dz: l.dz })),

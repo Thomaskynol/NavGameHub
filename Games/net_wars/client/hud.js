@@ -215,11 +215,12 @@ export function createHud(audio) {
         el.teams.style.display = 'none';
       }
 
-      // arma atual + míssil + lock + boost (tudo autoridade do servidor)
+      // arma atual + míssil + lock + boost (tudo autoridade do servidor:
+      // míssil usa missileCdS do snapshot, sem relógio local — LOTE C bug6)
       const weapon = me?.weapon ?? 1;
       el.weaponName.textContent = weapon === 2 ? 'MÍSSIL' : 'LASER';
       el.weaponName.classList.toggle('missel', weapon === 2);
-      const mslCd = extra.missileCd ?? 0;
+      const mslCd = me?.missileCdS ?? extra.missileCd ?? 0;
       el.missileState.textContent = mslCd > 0 ? 'RECARREGANDO' : 'PRONTO [E]';
       el.missileState.classList.toggle('ready', mslCd <= 0);
       el.missileCd.style.width = `${mslCd > 0 ? (1 - mslCd / MISSILE_COOLDOWN_S) * 100 : 100}%`;
