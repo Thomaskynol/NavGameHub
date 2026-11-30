@@ -116,15 +116,15 @@ export function createAudio(getSettings) {
     hover() { tone({ f0: 880, type: 'sine', dur: 0.03, vol: 0.05 }); },
     laser() {
       const t = performance.now();
-      if (t - lastLaser < 400) return; // casa com a cadência do servidor (0.5s)
+      if (t - lastLaser < 450) return; // casa com a cadência do servidor (0.5s × 0.9)
       lastLaser = t;
-      tone({ f0: 920, f1: 210, type: 'square', dur: 0.13, vol: 0.16 });
+      tone({ f0: 920, f1: 210, type: 'square', dur: 0.13, vol: 0.14 });
     },
     missile() { noise({ dur: 0.35, vol: 0.25, fc: 2500, slideTo: 300 }); tone({ f0: 140, f1: 60, type: 'sine', dur: 0.3, vol: 0.3 }); },
     lockStart() { tone({ f0: 1200, type: 'sine', dur: 0.08, vol: 0.18 }); },
     lockOn() { tone({ f0: 1200, type: 'sine', dur: 0.08, vol: 0.2 }); tone({ f0: 1600, type: 'sine', dur: 0.1, vol: 0.2, delay: 0.09 }); },
     lockAlert() { tone({ f0: 500, f1: 900, type: 'sawtooth', dur: 0.18, vol: 0.22 }); },
-    hit() { tone({ f0: 1500, f1: 900, type: 'triangle', dur: 0.07, vol: 0.22 }); },
+    hit() { tone({ f0: 1500, f1: 900, type: 'triangle', dur: 0.07, vol: 0.26 }); },
     hurt() { tone({ f0: 300, f1: 120, type: 'sawtooth', dur: 0.2, vol: 0.25 }); },
     shieldHit() { tone({ f0: 700, f1: 1400, type: 'sine', dur: 0.18, vol: 0.2 }); tone({ f0: 350, f1: 700, type: 'triangle', dur: 0.15, vol: 0.12 }); },
     collide() {

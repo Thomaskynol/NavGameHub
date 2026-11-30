@@ -37,7 +37,7 @@ export function createHud(audio) {
     d.textContent = msg;
     el.warns.appendChild(d);
     while (el.warns.children.length > 3) el.warns.firstChild.remove();
-    setTimeout(() => { d.classList.add('fade'); setTimeout(() => d.remove(), 400); }, 2400);
+    setTimeout(() => { d.classList.add('fade'); setTimeout(() => d.remove(), 400); }, 2000);
   }
 
   function hitmarker() {

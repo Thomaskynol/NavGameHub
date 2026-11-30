@@ -16,7 +16,7 @@ const $ = (id) => document.getElementById(id);
 const hp = hubParams();
 
 // ---- ajustes (localStorage) / identidade (sessionStorage, por aba) ----
-const DEFAULTS = { volume: 0.6, mute: false, sensitivity: 1.4, invertY: false, quality: 'high', reduceFx: false, camMode: 'fp' };
+const DEFAULTS = { volume: 0.6, mute: false, sensitivity: 1.1, invertY: false, quality: 'high', reduceFx: false, camMode: 'fp' };
 let settings = { ...DEFAULTS };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('nw-settings') || '{}')); } catch {}
 if (settings.camMode !== 'tp' && settings.camMode !== 'fp') settings.camMode = 'fp';
@@ -489,7 +489,7 @@ function updateOverlays(s) {
   if (!countdownDone && latest && !latest.over) {
     const el = performance.now();
     if (!updateOverlays.t0) updateOverlays.t0 = el;
-    const k = Math.floor((el - updateOverlays.t0) / 600);
+    const k = Math.floor((el - updateOverlays.t0) / 700);
     if (k < 3) {
       cd.style.display = 'flex';
       const n = String(3 - k);
@@ -722,7 +722,7 @@ function enterMatch() {
   updateOverlays.t0 = 0;
   show(null); // mostra HUD
   $('hint').style.display = 'block';
-  setTimeout(() => { $('hint').style.display = 'none'; }, 9000);
+  setTimeout(() => { $('hint').style.display = 'none'; }, 7000);
   audio.unlock();
   // sem lock (permissão negada/iframe) o jogo segue jogável em mira livre —
   // mesmo fallback do input.js (P0-5: caminho de permissão auditado)
