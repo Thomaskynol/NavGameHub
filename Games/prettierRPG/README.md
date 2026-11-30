@@ -113,9 +113,9 @@ npm test   # node --test tests/ (embutido, sem dependência extra)
 - Geometrias de skill simplificadas (alvo+direção; sem projétil/cone exato) —
   ver `shortcut:` em `lib/sim.js` e §4 de `docs/CATALOGO.md`.
   Aproximação numérica (§3) ≠ simplificação de comportamento (§4); nenhuma afirma paridade comprovada.
-- Bloodlust no catálogo agora é `cura 30% do dano direto, cap 120/acerto e 600/buff` (APROX preservando principal);
-  sim (`lib/sim.js:941-943`) e tooltip (`public/client.js:133`) ainda fazem `+50/+30 por AA` — ver findings.
-  Force Field custo 0 no catálogo (D.6); tooltip ainda diz 15 — ver findings.
+- Bloodlust: catálogo, sim (`lib/sim.js:913-924`) e tooltip (`public/client.js:140`)
+  alinhados — `cura 30% do dano direto efetivo, cap 120/acerto e 600/buff, 6s, custo 0/CD30`, sem flat por AA.
+- Force Field custo 0 no catálogo (D.6), no sim (`go(0, 30000)`) e no tooltip — sem `15`.
 - `W` cast 0,4 s sem interrupção; E do Machado em 2 etapas alvo-direcional.
 - Sem sons além dos sintetizados; visual próprio minimalista.
 - PvE em rede: 1 jogador por sala; monstro corpo-a-corpo + boneco de cura; contadores independentes

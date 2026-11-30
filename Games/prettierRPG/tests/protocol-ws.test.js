@@ -142,7 +142,8 @@ test('protocolo: ataque básico reduz vida visível no snapshot', async () => {
     const t = m.snap.players.find((p) => p.id === b.id);
     return t && t.hp < hpAntes;
   }, 'dano no snapshot', 30000);
-  assert.ok(true, `vida caiu de ${hpAntes}`);
+  const hpDepois = a.c.lastState.players.find((p) => p.id === b.id).hp;
+  assert.ok(hpDepois < hpAntes, `vida caiu de ${hpAntes} para ${hpDepois}`);
   a.c.ws.close(); b.c.ws.close();
 });
 

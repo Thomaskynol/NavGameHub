@@ -353,5 +353,10 @@ test('pveReset independente: heal:true zera SÓ cura; sem heal zera SÓ dano', (
   sim.pveResetStats(m, false);
   assert.equal(m.pve.dmgTotal, 0, 'sem heal zera dano');
   assert.deepEqual(m.pve.dmgWindow, [], 'sem heal zera janela do DPS');
-  assert.equal(m.pve.healTotal, 0, 'cura segue zerada');
+  // (healTotal já era 0 aqui: semear de novo p/ provar preservação, não vacuidade)
+  m.pve.dmgTotal = 50; m.pve.dmgWindow = [{ t: m.time, amt: 50 }]; m.pve.healTotal = 77;
+  sim.pveResetStats(m, false);
+  assert.equal(m.pve.dmgTotal, 0, 'sem heal zera dano (2ª metade)');
+  assert.deepEqual(m.pve.dmgWindow, [], 'sem heal zera janela do DPS (2ª metade)');
+  assert.equal(m.pve.healTotal, 77, 'sem heal PRESERVA cura não-zero');
 });

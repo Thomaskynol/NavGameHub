@@ -286,8 +286,10 @@ wss.on('connection', (ws) => {
       broadcast(room);
     } else {
       // Partida: reserva identidade/vaga por 30s (§11); parado e vulnerável.
+      // RECONNECT_MS só p/ teste rápido da expiração (padrão 30s; sem mudar contrato).
       p.disconnected = true;
       p.dest = null;
+      const reMs = Number(process.env.RECONNECT_MS || 30000);
       const t = setTimeout(() => {
         room.pendingRemove.delete(ws.pid);
         const pl = room.match.players.get(ws.pid);
@@ -298,7 +300,7 @@ wss.on('connection', (ws) => {
           removeIfEmpty(ws.code, room);
           broadcast(room);
         }
-      }, 30000);
+      }, Number.isFinite(reMs) && reMs > 0 ? reMs : 30000);
       room.pendingRemove.set(ws.pid, t);
       broadcast(room);
     }

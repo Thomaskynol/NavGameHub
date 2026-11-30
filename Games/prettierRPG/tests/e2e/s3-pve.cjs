@@ -119,9 +119,11 @@ const H = require('./h.cjs');
   S.send({ type: 'pveReset' });
   await H.sleep(1500);
   H.check('pveReset zera dano/DPS e preserva cura', ((S.last.pve || {}).dmgTotal === 0) && ((S.last.pve || {}).healTotal === healAntes), 'pve=' + JSON.stringify(S.last.pve));
+  const dmgAntes2 = (S.last.pve || {}).dmgTotal;
   S.send({ type: 'pveReset', heal: true });
   await H.sleep(1500);
   H.check('pveReset heal:true zera só a cura', ((S.last.pve || {}).healTotal === 0), 'pve=' + JSON.stringify(S.last.pve));
+  H.check('pveReset heal:true preserva dano/DPS', (S.last.pve || {}).dmgTotal === dmgAntes2, `dmg ${dmgAntes2} -> ${(S.last.pve || {}).dmgTotal}`);
 
   // Mata o monstro (2500hp) → respawn em 30s com stats zerados
   H.log('focando o monstro até matar (pode levar ~1min)…');
