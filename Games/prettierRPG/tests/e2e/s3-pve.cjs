@@ -119,11 +119,24 @@ const H = require('./h.cjs');
   S.send({ type: 'pveReset' });
   await H.sleep(1500);
   H.check('pveReset zera dano/DPS e preserva cura', ((S.last.pve || {}).dmgTotal === 0) && ((S.last.pve || {}).healTotal === healAntes), 'pve=' + JSON.stringify(S.last.pve));
-  const dmgAntes2 = (S.last.pve || {}).dmgTotal;
+  const dmgSemeado0 = Date.now();
+  while (Date.now() - dmgSemeado0 < 60000) {
+    const me = S.me(), m = S.last.monster;
+    if (!me || !m) { await H.sleep(300); continue; }
+    if (!me.alive) { await H.sleep(3500); continue; } // morreu? espera respawn 3s
+    if ((S.last.pve || {}).dmgTotal > 0) break;
+    if (!m.alive) break;
+    if (Math.hypot(me.x - m.x, me.y - m.y) > 2.2) S.send({ type: 'move', x: +(m.x + 1.2).toFixed(1), y: +m.y.toFixed(1) });
+    else S.send({ type: 'attack', target: '__monster__' });
+    await H.sleep(350);
+  }
+  const dmgAntes2 = (S.last.pve || {}).dmgTotal || 0;
+  const healAntes2 = (S.last.pve || {}).healTotal || 0;
+  H.check('pré-condição heal:true (dano e cura não-zero)', dmgAntes2 > 0 && healAntes2 > 0, 'pve=' + JSON.stringify(S.last.pve));
   S.send({ type: 'pveReset', heal: true });
   await H.sleep(1500);
   H.check('pveReset heal:true zera só a cura', ((S.last.pve || {}).healTotal === 0), 'pve=' + JSON.stringify(S.last.pve));
-  H.check('pveReset heal:true preserva dano/DPS', (S.last.pve || {}).dmgTotal === dmgAntes2, `dmg ${dmgAntes2} -> ${(S.last.pve || {}).dmgTotal}`);
+  H.check('pveReset heal:true preserva dano/DPS', (S.last.pve || {}).dmgTotal === dmgAntes2 && dmgAntes2 > 0, `dmg ${dmgAntes2} -> ${(S.last.pve || {}).dmgTotal}`);
 
   // Mata o monstro (2500hp) → respawn em 30s com stats zerados
   H.log('focando o monstro até matar (pode levar ~1min)…');

@@ -139,23 +139,21 @@ test('negativo: reconexão fora da janela expira (vaga liberada)', async () => {
   send(a, { type: 'ready', ready: true });
   send(b, { type: 'ready', ready: true });
   await waitFor(a, (m) => m.type === 'state' && m.snap.state === 'playing', 'início fora', 15000);
-  const idAntes = j.id;
   a.ws.close(); // queda; vaga expira após RECONNECT_MS
   await new Promise((r) => setTimeout(r, RECONNECT_MS + 1200));
   const c = await connect();
   send(c, { type: 'join', nick: 'CaiFora', room: j.code, secret: j.secret });
-  // Fora da janela: segredo expirado não reconecta — ou vira erro de nick
-  // (se a vaga foi liberada e o nick segue reservado no placar) ou um join
-  // novo sem flag reconnected. Ambos provam que a reserva expirou.
-  const got = await Promise.race([
-    waitFor(c, isJoined, 'rejoin fora').then((m) => ({ kind: 'joined', m })),
-    waitFor(c, isErr, 'erro fora').then((m) => ({ kind: 'error', m })),
-  ]);
-  if (got.kind === 'joined') {
-    assert.notEqual(got.m.reconnected, true, 'fora da janela não reconecta');
-    assert.notEqual(got.m.id, idAntes, 'fora da janela não recupera a mesma vaga');
-  } else {
-    assert.match(got.m.msg, /Apelido|Sala|encontrada|usado/i, 'fora da janela segredo expirado não reabre a vaga');
-  }
-  b.ws.close(); c.ws.close();
+  // Fora da janela o segredo expirou: mesmo nick é recusado de forma
+  // determinística (fantasma left=true bloqueia reuse; sem reconnected).
+  const e = await waitFor(c, isErr, 'erro fora');
+  assert.match(e.msg, /já usado/i, 'fora da janela segredo expirado não reabre a vaga');
+  // Nick diferente prova a sala segue íntegra e a vaga foi liberada: o
+  // expirado virou fantasma (left=true, só ele bloqueado) e a partida FFA
+  // com 1 contender encerrou — a sala aceita o novo entrante normalmente.
+  const d = await connect();
+  send(d, { type: 'join', nick: 'NovoFora', room: j.code });
+  const jd = await waitFor(d, isJoined, 'join nick novo após expiração');
+  assert.equal(jd.code, j.code, 'mesma sala aceita novo entrante');
+  assert.notEqual(jd.reconnected, true, 'novo entrante não é reconnect');
+  b.ws.close(); c.ws.close(); d.ws.close();
 });
