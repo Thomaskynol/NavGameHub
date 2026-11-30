@@ -199,3 +199,54 @@ test('horda: granada e chama ferem zumbis, nunca aliados', () => {
   assert.ok(hurtFlame, 'chama não feriu o zumbi');
   void HORDE;
 });
+
+test('horda: deathGrenade — morte gera granada póstuma do próprio jogador (raio +30%)', () => {
+  const { room, ps } = hordeRoom('G-DEATH');
+  startWave1(room);
+  const victim = playersOf(room).get(ps[0]!.id);
+  // Carta póstuma é a da vítima (na Horda não há assassino jogador).
+  victim.cards = ['deathGrenade'];
+  victim.physics.x = 500; victim.physics.y = 800;
+  victim.physics.vx = 0; victim.physics.vy = 0;
+  victim.spawnProtect = 0;
+  victim.invincible = 0;
+  // B é figurante invencível, longe: não vira wipe nem interfere.
+  const buddy = playersOf(room).get(ps[1]!.id);
+  buddy.invincible = 99999;
+  buddy.physics.x = 2000; buddy.physics.y = 200;
+  const d = priv(room).horde;
+  for (let i = 0; i < Math.ceil(3 / DT) && d.zombies.length === 0; i += 1) room.update(DT);
+  assert.ok(d.zombies.length > 0, 'sem zumbi p/ matar');
+  // Assassino em cima da vítima; testemunha parada a 210px (>185 do raio
+  // base, <240 do raio +30%): só leva dano se o bônus existir.
+  const killer = d.zombies[0]!;
+  killer.x = victim.physics.x + 10;
+  killer.y = victim.physics.y;
+  const witness = d.zombies[1] ?? d.zombies[0]!;
+  const wRef = d.zombies[1] ?? null;
+  if (wRef) {
+    wRef.speed = 0;
+    wRef.x = victim.physics.x + 210;
+    wRef.y = victim.physics.y;
+  }
+  const witnessHp = wRef ? wRef.hp : -1;
+  const witnessId = wRef ? wRef.id : -1;
+  for (let i = 0; i < Math.ceil(15 / DT) && victim.alive; i += 1) room.update(DT);
+  assert.equal(victim.alive, false, 'zumbi não matou a vítima');
+  assert.equal(priv(room).grenades.length, 1, 'deathGrenade na Horda: sem granada póstuma');
+  const nade = priv(room).grenades[0];
+  assert.equal(nade.owner, victim.id, 'granada póstuma sem dono = vítima');
+  assert.ok(
+    Math.abs(nade.explosionRadius - 185 * 1.3) < 0.01,
+    `raio sem +30%: ${nade.explosionRadius}`,
+  );
+  for (let i = 0; i < Math.ceil(3 / DT); i += 1) room.update(DT);
+  assert.equal(priv(room).grenades.length, 0, 'granada póstuma não explodiu');
+  if (wRef) {
+    const after = d.zombies.find((z: any) => z.id === witnessId);
+    const hurt = !after || after.hp < witnessHp;
+    assert.ok(hurt, 'granada póstuma não feriu a testemunha a 210px (raio +30% sem efeito)');
+  }
+  void killer;
+  void witness;
+});

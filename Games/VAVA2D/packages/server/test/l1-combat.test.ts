@@ -585,64 +585,199 @@ test('L1 cartas: deathGrenade — granada póstuma explode com raio +30%', () =>
   assert.ok(c.health < hpBefore, 'deathGrenade: raio +30% sem efeito (alvo a 210px intacto)');
 });
 
-test('L1 cartas: fumaça das demais — homing/ricochet/wallBounce/slow/charged/dashInvis/powerupDuration/weaponCycle têm efeito', () => {
-  const { room, ps } = playingRoom('L1-CARD-FX');
+test('L1 cartas: dashInvis — dash deixa invisível por 1.5s', () => {
+  const { room, ps } = playingRoom('L1-CARD-INVIS');
+  const a = playersOf(room).get(ps[0]!.id);
+  a.physics.x = 1200; a.physics.y = 1200; a.physics.vx = 0; a.physics.vy = 0;
+  a.spawnProtect = 0;
+  a.cards = ['dashInvis'];
+  a.physics.dashCooldown = 0; a.physics.dashTime = 0;
+  room.handleInput(a.id, input(1, 0, { move: 8, dash: true }));
+  room.update(DT);
+  assert.ok(Math.abs(a.invisible - 1.5) < 0.1, `dashInvis sem 1.5s de invisibilidade (${a.invisible.toFixed(2)}s)`);
+  void ps;
+});
+
+test('L1 cartas: weaponCycle — 7s com arma de drop, 3s desarmado, volta à pistola', () => {
+  const { room, ps } = playingRoom('L1-CARD-CYCLE');
   const a = playersOf(room).get(ps[0]!.id);
   a.physics.x = 400; a.physics.y = 800; a.physics.vx = 0; a.physics.vy = 0;
   a.spawnProtect = 0;
-  let seq = 1;
-  const fireOnce = (): any => {
-    a.weapon = 'pistol'; a.ammo = 10; a.fireCooldown = 0; a.reloading = 0;
-    room.handleInput(a.id, input(seq++, 0, { shoot: true }));
+  a.cards = ['weaponCycle'];
+  a.card3Timer = 0.05;
+  a.weapon = 'pistol';
+  for (let i = 0; i < 10; i += 1) room.update(DT);
+  const armed = a.weapon;
+  assert.ok(['flamethrower', 'shotgun', 'minigun'].includes(armed), `weaponCycle não deu arma (${armed})`);
+  assert.ok(Math.abs(a.card3ArmedTimer - 7) < 0.2, `fase armada != 7s (${a.card3ArmedTimer.toFixed(2)}s)`);
+  // Estende o ciclo p/ observar a volta à pistola sem o re-grant dos 10s.
+  a.card3Timer = 500;
+  // Mede a fase armada de verdade: avança até desarmar e confere ~7s.
+  let armedTicks = 0;
+  while (a.weapon === armed && armedTicks < Math.ceil(9 / DT)) {
     room.update(DT);
-    return priv(room).bullets[priv(room).bullets.length - 1];
-  };
-  // ricochet: 3 ricochetes ao criar a bala.
+    armedTicks += 1;
+  }
+  const armedSecs = armedTicks * DT;
+  assert.equal(a.weapon, 'unarmed', 'não desarmou após a fase armada');
+  assert.ok(armedSecs > 6.5 && armedSecs < 7.6, `fase armada != ~7s (${armedSecs.toFixed(2)}s)`);
+  assert.equal(a.ammo, 0);
+  assert.ok(a.card3UnarmedTimer > 2.5 && a.card3UnarmedTimer <= 3, `fase desarmada != 3s (${a.card3UnarmedTimer.toFixed(2)}s)`);
+  // Mede a fase desarmada: avança até voltar à pistola e confere ~3s.
+  let unarmedTicks = 0;
+  while (a.weapon === 'unarmed' && unarmedTicks < Math.ceil(5 / DT)) {
+    room.update(DT);
+    unarmedTicks += 1;
+  }
+  const unarmedSecs = unarmedTicks * DT;
+  assert.equal(a.weapon, 'pistol', 'após desarmado não voltou à pistola');
+  assert.ok(unarmedSecs > 2.5 && unarmedSecs < 3.6, `fase desarmada != ~3s (${unarmedSecs.toFixed(2)}s)`);
+  assert.equal(a.ammo, PISTOL.magSize, 'pistola sem pente cheio na volta');
+  void ps;
+});
+
+test('L1 cartas: ricochet — bala quica de verdade na parede (inverte e conta)', () => {
+  const { room, ps } = playingRoom('L1-CARD-RICO');
+  const a = playersOf(room).get(ps[0]!.id);
+  a.physics.x = 150; a.physics.y = 800; a.physics.vx = 0; a.physics.vy = 0;
+  a.spawnProtect = 0;
   a.cards = ['ricochet'];
-  assert.equal(fireOnce().ricochets, 3, 'ricochet sem efeito');
-  // wallBounce: 1 quicada + 50% de dano.
-  a.cards = ['wallBounce'];
-  const wb = fireOnce();
-  assert.equal(wb.wallBounce, true, 'wallBounce sem flag');
-  assert.ok(wb.ricochets >= 1 && wb.damageMult === 1.5, 'wallBounce sem quicada/dano');
-  // slowKnockback: bala a 70% da velocidade.
-  a.cards = ['slowKnockback'];
-  const slow = fireOnce();
-  const spd = Math.hypot(slow.vx, slow.vy);
-  assert.ok(Math.abs(spd - PISTOL.bulletSpeed * 0.7) < 1, `slowKnockback sem lentidão (${spd.toFixed(0)} px/s)`);
-  // chargedShot: 2s sem atirar → +20% dano, +30% velocidade.
-  a.cards = ['chargedShot'];
-  a.timeSinceLastShot = 3;
-  const ch = fireOnce();
-  assert.equal(ch.damageMult, 1.2, 'chargedShot sem +20% de dano');
-  // dashInvis: dash deixa invisível por 1.5s.
-  a.cards = ['dashInvis'];
-  a.physics.dashCooldown = 0; a.physics.dashTime = 0;
-  room.handleInput(a.id, input(seq++, 0, { move: 8, dash: true }));
+  a.weapon = 'pistol'; a.ammo = 10; a.fireCooldown = 0; a.reloading = 0;
+  room.handleInput(a.id, input(1, Math.PI, { shoot: true }));
   room.update(DT);
-  assert.ok(a.invisible > 0, 'dashInvis sem invisibilidade após o dash');
-  // powerupDuration: buffs duram 70% a mais (velocidade 5s → 8.5s).
-  a.cards = ['powerupDuration'];
-  {
+  assert.equal(priv(room).bullets.length, 1, 'sem bala');
+  assert.equal(priv(room).bullets[0].ricochets, 3, 'ricochet sem 3 quicadas');
+  // Rumo oeste até a borda (x=0): sem a carta a bala morreria lá.
+  let bounced = false;
+  for (let i = 0; i < 120 && !bounced; i += 1) {
+    room.update(DT);
+    const b = priv(room).bullets[0];
+    if (b && b.ricochets === 2 && b.vx > 0) bounced = true;
+  }
+  assert.ok(bounced, 'bala não quicou na parede (sem inversão vx>0 nem conta 3→2)');
+  const b = priv(room).bullets[0];
+  // No tick do quique a bala é clampada na borda (x=0) e segue p/ leste.
+  assert.ok(b.x >= 0, 'bala quicada fora da arena');
+  assert.ok(Math.abs(Math.atan2(b.vy, b.vx)) < 0.1, 'bala quicada fora da direção leste');
+  void ps;
+});
+
+test('L1 cartas: slowKnockback — bala lenta que empurra o alvo ~40px', () => {
+  const { room, ps } = playingRoom('L1-CARD-SLOW');
+  const a = playersOf(room).get(ps[0]!.id);
+  const b = playersOf(room).get(ps[1]!.id);
+  a.physics.x = 400; a.physics.y = 800; a.physics.vx = 0; a.physics.vy = 0;
+  b.physics.x = 600; b.physics.y = 800; b.physics.vx = 0; b.physics.vy = 0;
+  a.spawnProtect = 0; b.spawnProtect = 0;
+  a.cards = ['slowKnockback'];
+  a.weapon = 'pistol'; a.ammo = 10; a.fireCooldown = 0; a.reloading = 0;
+  // Um tiro só (sem rajada): mede a bala e depois o deslocamento real.
+  room.handleInput(a.id, input(1, 0, { shoot: true }));
+  room.update(DT);
+  const shot = priv(room).bullets[priv(room).bullets.length - 1];
+  const spd = Math.hypot(shot.vx, shot.vy);
+  assert.ok(Math.abs(spd - PISTOL.bulletSpeed * 0.7) < 1, `slowKnockback sem lentidão (${spd.toFixed(0)} px/s)`);
+  const x0 = b.physics.x;
+  const y0 = b.physics.y;
+  for (let i = 0; i < 90; i += 1) room.update(DT);
+  assert.ok(b.health < 100, 'bala lenta não acertou');
+  assert.equal(b.alive, true, 'alvo morreu num tiro só (esperado vivo p/ medir o empurrão)');
+  const dx = b.physics.x - x0;
+  const dy = b.physics.y - y0;
+  assert.ok(dx > 25 && dx < 60, `empurrão fora do ~40px (Δx=${dx.toFixed(1)}px)`);
+  assert.ok(Math.abs(dy) < 5, `empurrão vazou pro eixo Y (Δy=${dy.toFixed(1)}px)`);
+});
+
+test('L1 cartas: wallBounce — acerto causa +50% de dano', () => {
+  const { room, ps } = playingRoom('L1-CARD-WB');
+  const a = playersOf(room).get(ps[0]!.id);
+  const b = playersOf(room).get(ps[1]!.id);
+  a.physics.x = 400; a.physics.y = 800; a.physics.vx = 0; a.physics.vy = 0;
+  b.physics.x = 600; b.physics.y = 800; b.physics.vx = 0; b.physics.vy = 0;
+  a.spawnProtect = 0; b.spawnProtect = 0;
+  a.cards = ['wallBounce'];
+  a.weapon = 'pistol'; a.ammo = 10; a.fireCooldown = 0; a.reloading = 0;
+  room.handleInput(a.id, input(1, 0, { shoot: true }));
+  room.update(DT);
+  const shot = priv(room).bullets[priv(room).bullets.length - 1];
+  assert.equal(shot.wallBounce, true, 'wallBounce sem flag');
+  assert.ok(shot.ricochets >= 1 && shot.damageMult === 1.5, 'wallBounce sem quicada/dano');
+  for (let i = 0; i < 120 && b.health === 100; i += 1) room.update(DT);
+  // Pistola 25 × 1.5 = 37.5 → 38 no acerto real.
+  assert.equal(b.health, 100 - Math.round(25 * 1.5), `dano sem +50% (alvo com ${b.health})`);
+});
+
+test('L1 cartas: chargedShot — após 2s parado, +20% dano e +30% velocidade no acerto', () => {
+  const { room, ps } = playingRoom('L1-CARD-CHG');
+  const a = playersOf(room).get(ps[0]!.id);
+  const b = playersOf(room).get(ps[1]!.id);
+  a.physics.x = 400; a.physics.y = 800; a.physics.vx = 0; a.physics.vy = 0;
+  b.physics.x = 600; b.physics.y = 800; b.physics.vx = 0; b.physics.vy = 0;
+  a.spawnProtect = 0; b.spawnProtect = 0;
+  a.cards = ['chargedShot'];
+  a.weapon = 'pistol'; a.ammo = 10; a.fireCooldown = 0; a.reloading = 0;
+  a.timeSinceLastShot = 3;
+  room.handleInput(a.id, input(1, 0, { shoot: true }));
+  room.update(DT);
+  const charged = priv(room).bullets[priv(room).bullets.length - 1];
+  assert.equal(charged.damageMult, 1.2, 'chargedShot sem +20% de dano');
+  const cspd = Math.hypot(charged.vx, charged.vy);
+  assert.ok(Math.abs(cspd - PISTOL.bulletSpeed * 1.3) < 1, `chargedShot sem +30% de velocidade (${cspd.toFixed(0)} px/s)`);
+  // Tiro em sequência (sem 2s de espera): volta ao normal — prova o gatilho.
+  a.fireCooldown = 0;
+  room.handleInput(a.id, input(2, 0, { shoot: true }));
+  room.update(DT);
+  const plain = priv(room).bullets[priv(room).bullets.length - 1];
+  assert.equal(plain.damageMult, 1, 'tiro sem carga com bônus indevido');
+  const pspd = Math.hypot(plain.vx, plain.vy);
+  assert.ok(Math.abs(pspd - PISTOL.bulletSpeed) < 1, 'tiro sem carga com velocidade indevida');
+  // O carregado chega primeiro (mais rápido): 25 × 1.2 = 30 no acerto real.
+  for (let i = 0; i < 120 && b.health === 100; i += 1) room.update(DT);
+  assert.equal(b.health, 100 - Math.round(25 * 1.2), `acerto sem +20% (alvo com ${b.health})`);
+});
+
+test('L1 cartas: powerupDuration — os 8 buffs duram 1.7x', () => {
+  const { room, ps } = playingRoom('L1-CARD-DUR');
+  const a = playersOf(room).get(ps[0]!.id);
+  a.physics.x = 400; a.physics.y = 800; a.physics.vx = 0; a.physics.vy = 0;
+  const cases: { type: string; field: string; base: number }[] = [
+    { type: 'speed', field: 'speedBoost', base: 5 },
+    { type: 'shield', field: 'invincible', base: 8 },
+    { type: 'damage', field: 'damageBoost', base: 10 },
+    { type: 'cooldown', field: 'cooldownBoost', base: 10 },
+    { type: 'cooldown', field: 'infiniteAmmo', base: 10 },
+    { type: 'grenade', field: 'grenadeBoost', base: 5 },
+    { type: 'giant', field: 'giant', base: 15 },
+    { type: 'lifesteal', field: 'lifesteal', base: 15 },
+  ];
+  const collect = (type: string): void => {
     const r = priv(room);
     for (const spawn of r.powerupSpawns) {
       spawn.active = false;
       spawn.respawnTimer = 9999;
     }
     r.powerupSpawns[0].active = true;
-    r.powerupSpawns[0].type = 'speed';
+    r.powerupSpawns[0].type = type;
     r.powerupSpawns[0].x = a.physics.x;
     r.powerupSpawns[0].y = a.physics.y;
     a.spawnProtect = 0;
     room.update(DT);
-    assert.ok(Math.abs(a.speedBoost - 8.5) < 0.1, `powerupDuration sem 1.7x (${a.speedBoost.toFixed(2)}s)`);
+  };
+  for (const c of cases) {
+    a.cards = [];
+    a[c.field] = 0;
+    collect(c.type);
+    assert.ok(Math.abs(a[c.field] - c.base) < 0.1, `${c.type}.${c.field} base != ${c.base} (${a[c.field]})`);
+    a[c.field] = 0;
+    a.cards = ['powerupDuration'];
+    collect(c.type);
+    assert.ok(
+      Math.abs(a[c.field] - c.base * 1.7) < 0.15,
+      `powerupDuration sem 1.7x em ${c.type}.${c.field} (${a[c.field].toFixed(2)}s, esperado ${(c.base * 1.7).toFixed(1)}s)`,
+    );
+    a[c.field] = 0;
+    a.scale = 1;
+    a.health = 100;
   }
-  // weaponCycle: a cada 10s ganha arma de drop por 7s.
-  a.cards = ['weaponCycle'];
-  a.card3Timer = 0.05;
-  a.weapon = 'pistol';
-  for (let i = 0; i < 30; i += 1) room.update(DT);
-  assert.ok(['flamethrower', 'shotgun', 'minigun'].includes(a.weapon), `weaponCycle não deu arma (${a.weapon})`);
-  void room;
   void ps;
 });

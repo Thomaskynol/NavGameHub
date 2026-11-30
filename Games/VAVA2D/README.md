@@ -30,6 +30,18 @@ O clique no mapa carrega junto o modo atual (padrão FFA).
 - Anti-stall: zumbi preso sem progresso teleporta para perto do vivo mais
   próximo (cuspidor segurando posição e chefe em investida não teleportam).
 
+## Sons (WebAudio, sem assets nem dependência nova)
+
+Tudo sintetizado em código (`packages/client/src/audio.ts`, fiação em
+`game.ts` por evento do servidor). Sem corte: cada som pedido existe.
+
+- tiro (`shot`), explosão (`explosion`, já existia)
+- acerto próprio (`hit` com `by` = você) e abate de zumbi próprio (`zombieKill`)
+- abate/óbito envolvendo você (`kill`)
+- coleta própria (`dropPickup`, `powerupPickup`)
+- onda da Horda (`waveStart`, `waveClear`, `bossSpawn`, `bossDown`)
+- duelo (`duelStart`, `duelEnd`)
+
 ## Rodar
 
 ```bash

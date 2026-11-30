@@ -19,7 +19,7 @@ import { Hud } from './hud.js';
 import { InputManager } from './input.js';
 import { SnapshotInterpolator } from './interpolation.js';
 import { Connection } from './net.js';
-import { playExplosion } from './audio.js';
+import { playDuel, playExplosion, playHit, playKill, playPickup, playShot, playWave } from './audio.js';
 import { Predictor } from './predictor.js';
 import { Renderer } from './renderer.js';
 import type { RenderAcid, RenderBullet, RenderDrop, RenderGrenade, RenderPlayer, RenderPowerup, RenderZombie } from './renderer.js';
@@ -474,6 +474,7 @@ export class Game {
     switch (event.type) {
       case 'shot': {
         this.effects.spawnShot(event.x, event.y, event.aim);
+        playShot();
         if (event.playerId === this.playerId) {
           const weapon = (WEAPONS as any)[this.latest?.you.weapon ?? 'pistol'];
           if (this.latest?.you.weapon === 'shotgun' && weapon) {
@@ -498,6 +499,7 @@ export class Game {
           this.hitMarkerUntil = performance.now() + 170;
           this.hitMarkerKind = 'hit';
           this.effects.addShake(0.1);
+          playHit();
         }
         if (event.targetId === this.playerId) {
           this.hud.flashDamage();
@@ -524,6 +526,9 @@ export class Game {
           this.hitMarkerUntil = performance.now() + 280;
           this.hitMarkerKind = 'kill';
           this.effects.addShake(0.22);
+          playKill();
+        } else if (event.victimId === this.playerId) {
+          playKill();
         }
         break;
       }
@@ -546,6 +551,7 @@ export class Game {
         const name = (WEAPONS as any)[event.weapon]?.name ?? event.weapon;
         this.hud.addSystem(`${player?.name ?? 'Alguém'} pegou ${name}`);
         this.effects.spawnHit(event.x, event.y);
+        if (event.playerId === this.playerId) playPickup();
         break;
       }
 
@@ -559,6 +565,7 @@ export class Game {
         this.hud.addSystem(`${player?.name ?? 'Alguém'} pegou powerup`);
         if (event.playerId === this.playerId) this.hud.showPowerupToast(event.powerup);
         this.effects.spawnHit(event.x, event.y);
+        if (event.playerId === this.playerId) playPickup();
         break;
       }
 
@@ -583,6 +590,7 @@ export class Game {
         const opponent = event.a === this.playerId ? event.bName : event.aName;
         this.hud.addSystem(`Duelo até a morte: ${event.aName} × ${event.bName}`);
         this.showDuelBanner(opponent, event.seconds);
+        playDuel();
         break;
       }
 
@@ -595,15 +603,18 @@ export class Game {
         } else {
           this.hud.addSystem('Duelo cancelado');
         }
+        playDuel();
         break;
       }
 
       case 'waveStart':
         this.hud.addSystem(`Onda ${event.wave} começou!`);
+        playWave();
         break;
 
       case 'waveClear':
         this.hud.addSystem(`Onda ${event.wave} limpa! +1 reserva`);
+        playWave();
         break;
 
       case 'hordeEnd':
@@ -621,6 +632,7 @@ export class Game {
       case 'bossSpawn':
         this.hud.addSystem(`Chefe na onda ${event.wave}! Foco de fogo!`);
         this.effects.addShake(0.85);
+        playWave();
         break;
 
       case 'bossDown':
@@ -629,6 +641,7 @@ export class Game {
           this.hitMarkerUntil = performance.now() + 280;
           this.hitMarkerKind = 'kill';
         }
+        playWave();
         break;
 
       case 'zombieKill': {
@@ -636,6 +649,7 @@ export class Game {
         if (event.killerId === this.playerId) {
           this.hitMarkerUntil = performance.now() + 280;
           this.hitMarkerKind = 'kill';
+          playHit();
         }
         break;
       }

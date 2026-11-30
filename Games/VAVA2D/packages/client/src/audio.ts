@@ -73,3 +73,97 @@ export function playExplosion(): void {
   noise.start(now);
   noise.stop(now + duration);
 }
+
+/** Tom curto com rampa (base dos efeitos abaixo, sem asset externo). */
+function tone(
+  ctx: AudioContext,
+  at: number,
+  freq: number,
+  freqEnd: number,
+  duration: number,
+  type: OscillatorType,
+  volume: number,
+): void {
+  const osc = ctx.createOscillator();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, at);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(1, freqEnd), at + duration);
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, at);
+  gain.gain.exponentialRampToValueAtTime(volume, at + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(at);
+  osc.stop(at + duration + 0.02);
+}
+
+/** Contexto pronto (lazy como playExplosion); null = sem áudio, sem erro. */
+function ready(): AudioContext | null {
+  const ctx = getContext();
+  if (!ctx) return null;
+  if (ctx.state === 'suspended') {
+    ctx.resume().catch(() => undefined);
+  }
+  return ctx;
+}
+
+/** Tiro: estalo curto (todo disparo da arena). */
+export function playShot(): void {
+  try {
+    const ctx = ready();
+    if (!ctx) return;
+    tone(ctx, ctx.currentTime, 800, 200, 0.08, 'square', 0.08);
+  } catch { /* áudio nunca quebra o jogo */ }
+}
+
+/** Acerto próprio: confirmação aguda (hitmarker). */
+export function playHit(): void {
+  try {
+    const ctx = ready();
+    if (!ctx) return;
+    tone(ctx, ctx.currentTime, 500, 900, 0.07, 'triangle', 0.12);
+  } catch { /* áudio nunca quebra o jogo */ }
+}
+
+/** Abate/óbito envolvendo o jogador: duas notas (morreu/matou). */
+export function playKill(): void {
+  try {
+    const ctx = ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    tone(ctx, now, 660, 660, 0.09, 'square', 0.1);
+    tone(ctx, now + 0.09, 990, 990, 0.12, 'square', 0.1);
+  } catch { /* áudio nunca quebra o jogo */ }
+}
+
+/** Coleta (drop ou powerup do próprio jogador): arpejo subindo. */
+export function playPickup(): void {
+  try {
+    const ctx = ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    tone(ctx, now, 523, 523, 0.06, 'sine', 0.12);
+    tone(ctx, now + 0.06, 659, 659, 0.06, 'sine', 0.12);
+    tone(ctx, now + 0.12, 784, 784, 0.09, 'sine', 0.12);
+  } catch { /* áudio nunca quebra o jogo */ }
+}
+
+/** Onda da Horda (começo/limpa/chefe): swell grave. */
+export function playWave(): void {
+  try {
+    const ctx = ready();
+    if (!ctx) return;
+    tone(ctx, ctx.currentTime, 98, 196, 0.4, 'sawtooth', 0.12);
+  } catch { /* áudio nunca quebra o jogo */ }
+}
+
+/** Duelo (início/fim): chamada descendente. */
+export function playDuel(): void {
+  try {
+    const ctx = ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    tone(ctx, now, 440, 330, 0.15, 'square', 0.1);
+    tone(ctx, now + 0.15, 330, 220, 0.2, 'square', 0.1);
+  } catch { /* áudio nunca quebra o jogo */ }
+}

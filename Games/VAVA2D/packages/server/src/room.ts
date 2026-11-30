@@ -605,6 +605,20 @@ export class Room {
     victim.physics.vy = 0;
     victim.physics.dashTime = 0;
     victim.physics.dashCooldown = 0;
+    // Granada Póstuma: igual ao FFA, mas o dono é a própria vítima (na Horda
+    // não há assassino jogador). Raio e vida +30%.
+    if (victim.cards.includes('deathGrenade')) {
+      this.grenades.push({
+        id: this.nextGrenadeId++,
+        owner: victim.id,
+        x: victim.physics.x,
+        y: victim.physics.y,
+        vx: 0,
+        vy: 0,
+        life: GRENADE.lifetime * 1.3,
+        explosionRadius: GRENADE.explosionRadius * 1.3,
+      });
+    }
     // Com reserva: gasta 1 na hora e respawna em 5s; sem: fica caído.
     victim.respawnTimer = 0;
     if (this.hordeReserves > 0) {
