@@ -105,8 +105,6 @@ export type Phase =
   | 'await_discards' // 7: descartes pendentes
   | 'robber' // mover ladrão + roubo (do jogador ativo)
   | 'dev_road_building' // resolução: até 2 estradas gratuitas
-  | 'dev_monopoly' // resolução: escolher recurso
-  | 'dev_year_of_plenty' // resolução: escolher 1–2 recursos do banco
   | 'game_over';
 
 export type Pending =

@@ -598,7 +598,16 @@ export default function Game({ mock = false }: { mock?: boolean }) {
         <Tutorial step={tut.step} onNext={() => setTut((t) => ({ step: Math.min(t.step + 1, TUTORIAL_STEPS.length - 1) }))} onSkip={finishTutorial} onFinish={finishTutorial} />
       )}
 
-      {winner && <ResultScreen view={view} youId={youId} onHome={app.leaveRoom} hubUrl={hubUrl} />}
+      {winner && (
+        <ResultScreen
+          view={view}
+          youId={youId}
+          onHome={app.leaveRoom}
+          hubUrl={hubUrl}
+          isHost={view.players.some((p) => p.id === youId && p.isHost)}
+          onRematch={() => void app.sendLobby({ type: 'start_game' })}
+        />
+      )}
     </div>
   );
 }

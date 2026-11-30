@@ -673,6 +673,15 @@ function requireActive(s: GameState, playerId: PlayerId): boolean {
 }
 
 function run(s: GameState, playerId: PlayerId, cmd: GameCommand, deps: { rng: RandomSource }): EngineResult {
+  // Item 15 (legado): 'dev_monopoly'/'dev_year_of_plenty' nunca foram criadas
+  // (monopólio e fartura resolvem atomicamente). Se um estado antigo as contiver,
+  // volta ao returnPhase em vez de travar tudo com WRONG_PHASE.
+  const legacy = s.phase as string;
+  if (legacy === 'dev_monopoly' || legacy === 'dev_year_of_plenty') {
+    if (s.pending?.type === 'monopoly' || s.pending?.type === 'year_of_plenty') s.pending = null;
+    s.phase = s.returnPhase === 'pre_roll' ? 'pre_roll' : 'action';
+    s.returnPhase = null;
+  }
   switch (s.phase) {
     case 'setup_settlement': {
       if (cmd.type !== 'setup_settlement') return wrongPhase(s, cmd.type);
@@ -749,11 +758,6 @@ function run(s: GameState, playerId: PlayerId, cmd: GameCommand, deps: { rng: Ra
     }
     case 'game_over':
       return fail(ERROR_CODES.INVALID_STATE, 'O jogo já terminou.');
-    // Fases de resolução nomeadas ficam sem uso no fluxo puramente sintático:
-    // monopólio/fartura resolvem de forma atômica e retornam ao returnPhase.
-    case 'dev_monopoly':
-    case 'dev_year_of_plenty':
-      return fail(ERROR_CODES.WRONG_PHASE, `Fase de resolução "${s.phase}" não aceita comandos.`);
   }
 }
 
@@ -795,6 +799,8 @@ function checkVictory(s: GameState, actorId: PlayerId): void {
 /**
  * Transição pura. NUNCA muta a entrada: clona com structuredClone e trabalha no clone.
  * Erro => { ok:false, error } sem efeitos parciais sobre o estado original.
+ * NÃO altera `version`: o +1 por comando aceito vive só na borda de persistência
+ * do servidor (item 11 — autoridade única, sem double-bump).
  */
 export function applyCommand(
   state: GameState,
@@ -808,7 +814,6 @@ export function applyCommand(
   const s: GameState = structuredClone(state);
   const res = run(s, playerId, cmd, deps);
   if (!res.ok) return res; // clone descartado; entrada intacta
-  s.version = state.version + 1;
   checkVictory(s, playerId);
   return { ok: true, state: s };
 }

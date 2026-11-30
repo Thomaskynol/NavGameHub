@@ -41,12 +41,17 @@ export default function ResultScreen({
   youId,
   onHome,
   hubUrl,
+  isHost,
+  onRematch,
 }: {
   view: GameView;
   youId: string;
   onHome(): void;
   /** Modo Hub: volta para a sala do Hub em vez da tela inicial. */
   hubUrl?: string | null;
+  /** Rematch direto (fora do Hub): só o anfitrião reinicia na mesma sala. */
+  isHost: boolean;
+  onRematch(): void;
 }) {
   const winner = view.players.find((p) => p.id === view.winnerId);
   const youWon = view.winnerId === youId;
@@ -87,10 +92,27 @@ export default function ResultScreen({
           <a className="btn btn-primary" href={hubUrl} target="_top" rel="noreferrer">
             Voltar à sala do Hub
           </a>
+        ) : isHost ? (
+          <>
+            <button type="button" className="btn btn-primary" onClick={onRematch}>
+              Nova partida com o grupo
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={onHome}>
+              Sair da sala
+            </button>
+          </>
         ) : (
-          <button type="button" className="btn btn-primary" onClick={onHome}>
-            Nova partida com o grupo
-          </button>
+          <>
+            <button type="button" className="btn btn-primary" disabled title="Aguardando o anfitrião iniciar a nova partida">
+              Nova partida com o grupo
+            </button>
+            <p className="small muted" style={{ marginBottom: 8 }}>
+              Aguardando o anfitrião iniciar a nova partida…
+            </p>
+            <button type="button" className="btn btn-ghost" onClick={onHome}>
+              Sair da sala
+            </button>
+          </>
         )}
         <p className="small muted" style={{ marginTop: 16, marginBottom: 0 }}>
           Projeto independente, não oficial.

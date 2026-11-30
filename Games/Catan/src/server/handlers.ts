@@ -664,7 +664,11 @@ function runLobbyMutation(ctx: AppContext, socket: AppSocket, room: Room, member
       return { ok: true };
     }
     case 'start_game': {
-      if (room.state !== null) return { ok: false, error: engineError(ERROR_CODES.ALREADY_STARTED, 'A partida já começou.') };
+      // Item 14 (rematch direto): após game_over o anfitrião pode iniciar uma
+      // nova partida na MESMA sala (mesmos membros/ids — sem duplicar, sem
+      // expulsar). Partida em curso segue bloqueada (ALREADY_STARTED).
+      const rematch = room.state !== null && room.state.phase === 'game_over';
+      if (room.state !== null && !rematch) return { ok: false, error: engineError(ERROR_CODES.ALREADY_STARTED, 'A partida já começou.') };
       if (!member.isHost) return { ok: false, error: engineError(ERROR_CODES.NOT_HOST, 'Só o anfitrião inicia a partida.') };
       const members = [...room.members.values()];
       if (members.length < MIN_PLAYERS) return { ok: false, error: engineError(ERROR_CODES.NEED_PLAYERS, `São necessários ${MIN_PLAYERS} jogadores.`) };
