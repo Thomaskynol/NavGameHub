@@ -167,7 +167,8 @@ test('L1 duelo: isolamento — fora do duelo ninguém acerta duelista e vice-ver
   const partner = playersOf(room).get(a.duelPartner);
   const outsider = ps.map((p) => playersOf(room).get(p.id)).find((p) => !p.inDuel)!;
   assert.ok(a.inDuel && partner?.inDuel && outsider && !outsider.inDuel, 'duelo não tem 2 duelistas + 1 estranho');
-  // Estranho colado no parceiro, atirando nele: o isolamento lógico barra.
+  // Estranho colado no parceiro, atirando nele: a geografia barra (balas de
+  // quem está fora do duelo morrem no limite do mapa normal, sem alcançar o ringue).
   outsider.physics.x = partner.physics.x - 100;
   outsider.physics.y = partner.physics.y;
   outsider.physics.vx = 0; outsider.physics.vy = 0;
@@ -176,6 +177,18 @@ test('L1 duelo: isolamento — fora do duelo ninguém acerta duelista e vice-ver
   const hpBefore = partner.health;
   shootAt(room, outsider, partner.physics.x, partner.physics.y, 120);
   assert.equal(partner.health, hpBefore, 'outsider acertou duelista (isolamento quebrado)');
+  // Guards lógicos: estranho DENTRO do ringue, colado no duelista — o duelista
+  // atira nele e os guards (alvo em updateBullets + hitPlayer) barram. Sem os
+  // dois guards o estranho morre (100 -> 0); com eles, fica intacto.
+  outsider.physics.x = a.physics.x + 30;
+  outsider.physics.y = a.physics.y;
+  outsider.physics.vx = 0; outsider.physics.vy = 0;
+  outsider.spawnProtect = 0; outsider.invincible = 0;
+  a.spawnProtect = 0;
+  a.weapon = 'pistol'; a.ammo = 50; a.fireCooldown = 0; a.reloading = 0;
+  const outHpBefore = outsider.health;
+  shootAt(room, a, outsider.physics.x, outsider.physics.y, 120);
+  assert.equal(outsider.health, outHpBefore, 'duelista acertou estranho no ringue (guard quebrado)');
 });
 
 test('L1 duelo: parceiros se acertam normalmente dentro do ringue', () => {

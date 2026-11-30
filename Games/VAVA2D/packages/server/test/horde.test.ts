@@ -104,6 +104,10 @@ test('reservas iniciais: 2+jogadores/2 max 6', () => {
   assert.equal(initialReserves(3), 4);
   assert.equal(initialReserves(8), 6);
   assert.equal(initialReserves(7), 6);
+  // Teto documentado (máx. 6): vale para qualquer entrada, não só 2-8.
+  assert.equal(initialReserves(9), 6);
+  assert.equal(initialReserves(10), 6);
+  assert.equal(initialReserves(12), 6);
 });
 
 test('orçamento escala com jogadores; cap ativos 30-70', () => {

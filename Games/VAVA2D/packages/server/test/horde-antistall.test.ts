@@ -115,11 +115,16 @@ test('F4 anti-stall: chefe em investida (dash) nunca teleporta', () => {
   const pin = { x: 200, y: 200 };
   boss.x = pin.x;
   boss.y = pin.y;
+  // O teste prende o chefe no ponto a cada tick — um teleporte no meio da
+  // janela seria puxado de volta e invisível na posição final. Mede a menor
+  // distância da run inteira: intacto nunca chega perto; com o anti-stall
+  // alcançando a investida, ele aparece a ~90-220px do vivo.
+  let minDist = Number.POSITIVE_INFINITY;
   for (let i = 0; i < Math.ceil(8 / DT); i += 1) {
     boss.x = pin.x;
     boss.y = pin.y;
     d.update(DT, [target], []);
+    minDist = Math.min(minDist, Math.hypot(boss.x - target.x, boss.y - target.y));
   }
-  const dist = Math.hypot(boss.x - target.x, boss.y - target.y);
-  assert.ok(dist > 500, `chefe em investida teleportou (dist ${dist.toFixed(0)})`);
+  assert.ok(minDist > 500, `chefe em investida teleportou (chegou a ${minDist.toFixed(0)}px)`);
 });

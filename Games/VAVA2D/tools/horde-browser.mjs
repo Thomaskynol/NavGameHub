@@ -83,11 +83,25 @@ const snapOf = (page) =>
       mode: s.mode,
       wave: s.horde?.wave ?? null,
       waveState: s.horde?.waveState ?? null,
+      reserves: s.horde?.reserves ?? null,
       remaining: s.horde?.remaining ?? null,
-      you: s.you ? { x: s.you.x, y: s.you.y, alive: s.you.alive } : null,
+      you: s.you ? { x: s.you.x, y: s.you.y, alive: s.you.alive, health: s.you.health } : null,
       zombies: (s.zombies ?? []).map((z) => ({ id: z.id, x: z.x, y: z.y, health: z.health })),
     };
   });
+
+// Mundo -> tela (mesma conta do aim do cliente): prova dano mirando de verdade.
+const screenOf = (page, wx, wy) =>
+  page.evaluate(([x, y]) => {
+    const g = window.__vava?.game;
+    const cam = g?.camera;
+    const ren = g?.renderer;
+    if (!g || !cam || !ren || !ren.width || !ren.height) return null;
+    return {
+      x: (x - cam.x) * cam.scale + ren.width / 2,
+      y: (y - cam.y) * cam.scale + ren.height / 2,
+    };
+  }, [wx, wy]);
 
 async function waitFor(page, pred, timeout, label) {
   const t0 = Date.now();
@@ -178,8 +192,71 @@ const run = async () => {
       // O1 nasce: espera zumbis VIVOS (health>0, não só telegrafo).
       const live = await waitFor(A, (s) => s.zombies.some((z) => z.health > 0), 60_000, 'O1 nascer (zumbi vivo)');
       ok(true, `O1 nasceu (${live.zombies.filter((z) => z.health > 0).length} vivos de ${live.zombies.length} no snapshot)`);
+      // Máquina de estados real da Horda (não só render): onda ativa, reservas
+      // iniciais de 2 jogadores (=3) e restantes contando.
+      ok(live.wave === 1, `onda ativa é a O1 (wave=${live.wave})`);
+      ok(live.waveState === 'active', `onda em combate (waveState=${live.waveState})`);
+      ok(live.reserves === 3, `reservas iniciais de 2j = 3 (reserves=${live.reserves})`);
+      ok(live.remaining > 0, `zumbis restantes contando (remaining=${live.remaining})`);
       const timer = await A.locator('#hud-timer').innerText().catch(() => '');
       ok(/ONDA 1/.test(timer), `HUD mostra ONDA 1 ("${timer.trim().slice(0, 60)}")`);
+      const resMatch = timer.match(/(\d+)\s*RES/);
+      ok(resMatch !== null && Number(resMatch[1]) === live.reserves, `HUD mostra as reservas (${(resMatch?.[0] ?? '?').trim()} vs snapshot ${live.reserves})`);
+
+      // Transição além de O1 nascer: DANO REAL no zumbi, mirando com o mouse
+      // (caminho real de tiro do cliente). Espera um zumbi a <900px do jogador,
+      // mira na posição de tela dele e segura o botão; compara o HP total.
+      let prey = null;
+      const tPrey = Date.now();
+      for (;;) {
+        const s = await snapOf(A).catch(() => null);
+        if (s?.you) {
+          const near = s.zombies
+            .filter((z) => z.health > 0)
+            .map((z) => ({ z, d: Math.hypot(z.x - s.you.x, z.y - s.you.y) }))
+            .filter((c) => c.d < 550)
+            .sort((a, b) => a.d - b.d)[0];
+          if (near) { prey = near.z; break; }
+        }
+        if (Date.now() - tPrey > 30_000) throw new Error('timeout esperando zumbi perto p/ atirar');
+        await sleep(500);
+      }
+      const hpSum = (s) => s.zombies.reduce((acc, z) => acc + z.health, 0);
+      const shootBefore = await snapOf(A);
+      const hpBefore = hpSum(shootBefore);
+      const nBefore = shootBefore.zombies.length;
+      const preyId = prey.id;
+      const preyHpBefore = prey.health;
+      const pt = await screenOf(A, prey.x, prey.y);
+      if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) {
+        throw new Error('sem câmera/render p/ mirar (screenOf nulo)');
+      }
+      await A.mouse.move(pt.x, pt.y);
+      await A.mouse.down();
+      try {
+        for (let i = 0; i < 10; i += 1) {
+          await sleep(500);
+          // Re-mira: o zumbi anda (~70px/s); mantém o cone em cima dele.
+          const s = await snapOf(A).catch(() => null);
+          const p = s?.zombies.find((z) => z.id === preyId);
+          if (p && p.health > 0) {
+            const q = await screenOf(A, p.x, p.y);
+            if (q && Number.isFinite(q.x) && Number.isFinite(q.y)) await A.mouse.move(q.x, q.y);
+          }
+        }
+      } finally {
+        await A.mouse.up();
+      }
+      const shootAfter = await snapOf(A);
+      const hpAfter = hpSum(shootAfter);
+      const nAfter = shootAfter.zombies.length;
+      const preyAfter = shootAfter.zombies.find((z) => z.id === preyId);
+      const preyDead = !preyAfter || preyAfter.health <= 0;
+      const preyHurt = preyDead || preyAfter.health < preyHpBefore;
+      ok(
+        hpAfter < hpBefore || nAfter < nBefore || preyHurt,
+        `dano real no zumbi atirando (HP total ${hpBefore} -> ${hpAfter}, n ${nBefore} -> ${nAfter}, alvo ${preyHpBefore} -> ${preyAfter?.health ?? 'morto'})`,
+      );
 
       // Jogando: tecla move o jogador no modo Horda.
       const before = await snapOf(A);
