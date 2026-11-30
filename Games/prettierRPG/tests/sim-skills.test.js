@@ -371,6 +371,30 @@ test('friendly-fire 2v2: sem dano hostil entre aliados', () => {
   assert.equal(hp(m), antes);
 });
 
+test('pve holy E no boneco: fora de 13m rejeita sem gastar; dentro cura', () => {
+  const m = sim.createMatch('P', { mode: 'pve' });
+  sim.joinPlayer(m, 'p1', 'Solo', B('holy', 'generous-heal', 'sacred-pulse', 'desperate-prayer'));
+  sim.setReady(m, 'p1', true);
+  const p = m.players.get('p1');
+  p.energy = 9999;
+  // boneco em (40,40): de (60,60) dista ~28m — rejeita antes de gastar (catálogo: alcance 13)
+  p.x = 60; p.y = 60;
+  const en0 = p.energy;
+  const r = sim.useSkill(m, 'p1', 'E', '__dummy__');
+  assert.equal(r.ok, false, 'E no boneco fora de alcance falha');
+  assert.match(r.error || '', /alcance/i, 'avisa Fora de alcance');
+  assert.equal(p.energy, en0, 'fora de alcance não gasta');
+  assert.equal(m.pve.healTotal, 0, 'nada curado à distância');
+  // perto (dist 8 ≤ 13): cura real no boneco
+  p.x = 40; p.y = 48; p.cd.e = 0;
+  m.dummy.hp = m.dummy.maxHp * 0.25;
+  const h0 = m.dummy.hp;
+  const r2 = sim.useSkill(m, 'p1', 'E', '__dummy__');
+  assert.ok(r2.ok, 'E no boneco em alcance cura');
+  assert.ok(m.dummy.hp > h0, 'boneco recebe cura');
+  assert.ok(m.pve.healTotal > 0, 'healTotal contabiliza');
+});
+
 test('pve: skills aplicam split correto (smite 390, ice 258, art 16)', () => {
   const m = sim.createMatch('P', { mode: 'pve' });
   sim.joinPlayer(m, 'p1', 'Solo', B('holy', 'smite', 'sacred-pulse', 'desperate-prayer'));

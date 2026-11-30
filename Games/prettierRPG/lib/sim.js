@@ -2064,6 +2064,8 @@ function useWeaponSkill(m, s, sk, targetId, opts, now) {
     }
     if (sk === 'E') {
       if (dumActive) {
+        // catálogo desperate-prayer: alcance 13 (igual ao alvo jogador abaixo)
+        if (world.dist(s.x, s.y, m.dummy.x, m.dummy.y) > 13) return { ok: false, error: 'Fora de alcance.' };
         const sp = spendAndBreak(43, 'e', 10000); if (!sp.ok) return sp;
         const low = m.dummy.hp <= m.dummy.maxHp * 0.40;
         const r = applyHeal(m, s.id, '__dummy__', low ? 443 : 201, now);
