@@ -199,10 +199,11 @@ export const DUEL = {
   durationSeconds: 20,
 } as const;
 
-/** Núcleo da Horda (Fase 2): ondas, telegrafo, reservas, limites. */
+/** Núcleo da Horda (Fase 2+3): ondas, telegrafo, reservas, limites, chefes. */
 export const HORDE = {
   prepareSeconds: 5,
   intermissionSeconds: 5,
+  cardSeconds: 10,
   telegraphSeconds: 1.5,
   respawnSeconds: 5,
   maxReserves: 6,
@@ -219,7 +220,25 @@ export const HORDE = {
   damageCap: 2.0,
   playerScale: 0.15,
   zombieRadius: 14,
+  bruteRadius: 20,
+  bossRadius: 34,
   attackRange: 34,
+  bossAttackRange: 52,
+  bruteWave: 4,
+  spitterWave: 6,
+  bossEvery: 5,
+  spitRange: 350,
+  spitSpeed: 300,
+  spitDamage: 10,
+  spitInterval: 2.5,
+  acidRadius: 6,
+  acidLifetime: 4,
+  bossBaseHp: 2500,
+  bossSummonInterval: 8,
+  bossChargeInterval: 12,
+  bossChargeWindup: 1.0,
+  bossChargeTime: 0.6,
+  bossChargeSpeed: 380,
 } as const;
 
 export const CARD_INFO: Record<CardType, { title: string; description: string }> = {

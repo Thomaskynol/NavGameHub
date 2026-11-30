@@ -56,6 +56,14 @@ export interface RenderZombie {
   y: number;
   /** 0 = telegrafo (aviso de spawn, ainda não nasceu). */
   health: number;
+  maxHealth?: number;
+  charging?: boolean;
+}
+
+export interface RenderAcid {
+  id: number;
+  x: number;
+  y: number;
 }
 
 export interface RenderFrame {
@@ -69,6 +77,7 @@ export interface RenderFrame {
   drops: RenderDrop[];
   powerups: RenderPowerup[];
   zombies: RenderZombie[];
+  acids: RenderAcid[];
   dropTargets: { x: number; y: number }[];
   selfId: string | null;
   mouse: { x: number; y: number };
@@ -224,6 +233,7 @@ export class Renderer {
     this.drawDrops(frame);
     this.drawPowerups(frame);
     this.drawZombies(frame);
+    this.drawAcids(frame);
     effects.render(ctx);
 
     ctx.restore();
@@ -1621,8 +1631,8 @@ export class Renderer {
     ctx.restore();
   }
 
-  // Horda Fase 2: zumbis vetoriais simples, silhueta distinta por tipo;
-  // telegrafo (health 0) desenha portal pulsante até o zumbi nascer.
+  // Horda Fase 3: silhuetas distintas por tipo; telegrafo (health 0)
+  // desenha portal pulsante até o zumbi nascer.
   private drawZombies(frame: RenderFrame): void {
     const ctx = this.ctx;
     ctx.save();
@@ -1630,43 +1640,131 @@ export class Renderer {
       if (zombie.health <= 0) {
         const pulse = 0.45 + Math.sin(frame.now * 0.012 + zombie.id) * 0.25;
         ctx.globalAlpha = pulse;
-        ctx.strokeStyle = zombie.kind === 'runner' ? '#c9a13b' : '#7ee06a';
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = this.zombieColor(zombie.kind);
+        ctx.lineWidth = zombie.kind === 'colossus' ? 5 : 3;
         ctx.setLineDash([8, 6]);
         ctx.beginPath();
-        ctx.arc(zombie.x, zombie.y, 20, 0, Math.PI * 2);
+        ctx.arc(zombie.x, zombie.y, this.zombieRadius(zombie.kind), 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.globalAlpha = pulse * 0.4;
-        ctx.fillStyle = zombie.kind === 'runner' ? '#c9a13b' : '#7ee06a';
+        ctx.fillStyle = this.zombieColor(zombie.kind);
         ctx.beginPath();
-        ctx.arc(zombie.x, zombie.y, 12, 0, Math.PI * 2);
+        ctx.arc(zombie.x, zombie.y, this.zombieRadius(zombie.kind) * 0.6, 0, Math.PI * 2);
         ctx.fill();
         ctx.globalAlpha = 1;
         continue;
       }
-      const runner = zombie.kind === 'runner';
-      const r = runner ? 11 : 14;
+      const r = this.zombieRadius(zombie.kind);
+      // Investida telegrafada do Colosso: anel pulsante + linha de direção.
+      if (zombie.charging) {
+        const pulse = 0.5 + Math.sin(frame.now * 0.02) * 0.3;
+        ctx.globalAlpha = pulse;
+        ctx.strokeStyle = '#ff3b30';
+        ctx.lineWidth = 4;
+        ctx.setLineDash([10, 6]);
+        ctx.beginPath();
+        ctx.arc(zombie.x, zombie.y, r + 10, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      }
       ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
       ctx.beginPath();
       ctx.ellipse(zombie.x + 2, zombie.y + 3, r, r * 0.75, 0.3, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = runner ? '#8a6a25' : '#3f6b34';
-      ctx.strokeStyle = runner ? '#e0b64f' : '#7ee06a';
-      ctx.lineWidth = 2;
+      const style = this.zombieStyle(zombie.kind);
+      ctx.fillStyle = style.fill;
+      ctx.strokeStyle = style.stroke;
+      ctx.lineWidth = zombie.kind === 'colossus' ? 3.5 : 2;
       ctx.beginPath();
       ctx.arc(zombie.x, zombie.y, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      // Espinhos do Brutamontes / manchas do Cuspidor / coroa do Colosso.
+      if (zombie.kind === 'brute') {
+        ctx.fillStyle = style.stroke;
+        for (let i = 0; i < 6; i += 1) {
+          const a = (i / 6) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.arc(zombie.x + Math.cos(a) * r, zombie.y + Math.sin(a) * r, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (zombie.kind === 'spitter') {
+        ctx.fillStyle = '#b6ff4d';
+        ctx.beginPath();
+        ctx.arc(zombie.x, zombie.y, r * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (zombie.kind === 'colossus') {
+        ctx.strokeStyle = '#ffd27d';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(zombie.x, zombie.y, r * 0.55, Math.PI, 0);
+        ctx.stroke();
+      }
       // Olhos vermelhos (legibilidade da ameaça).
       ctx.fillStyle = '#ff3b30';
-      const eye = r * 0.28;
+      const eye = Math.max(2, r * 0.24);
       ctx.beginPath();
       ctx.arc(zombie.x - r * 0.3, zombie.y - r * 0.15, eye, 0, Math.PI * 2);
       ctx.arc(zombie.x + r * 0.3, zombie.y - r * 0.15, eye, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
+  }
+
+  private drawAcids(frame: RenderFrame): void {
+    const ctx = this.ctx;
+    ctx.save();
+    for (const acid of frame.acids ?? []) {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+      ctx.beginPath();
+      ctx.ellipse(acid.x + 1, acid.y + 2, 7, 5, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.save();
+      ctx.shadowColor = '#b6ff4d';
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#7ee06a';
+      ctx.beginPath();
+      ctx.arc(acid.x, acid.y, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = '#d8ff9e';
+      ctx.beginPath();
+      ctx.arc(acid.x - 1.5, acid.y - 1.5, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private zombieRadius(kind: string): number {
+    switch (kind) {
+      case 'brute': return 20;
+      case 'colossus': return 34;
+      case 'spitter': return 12;
+      case 'runner': return 11;
+      default: return 14;
+    }
+  }
+
+  private zombieColor(kind: string): string {
+    switch (kind) {
+      case 'brute': return '#c084fc';
+      case 'spitter': return '#b6ff4d';
+      case 'colossus': return '#ff3b30';
+      case 'runner': return '#c9a13b';
+      default: return '#7ee06a';
+    }
+  }
+
+  private zombieStyle(kind: string): { fill: string; stroke: string } {
+    switch (kind) {
+      case 'brute': return { fill: '#5b2a86', stroke: '#c084fc' };
+      case 'spitter': return { fill: '#3f6b1f', stroke: '#b6ff4d' };
+      case 'colossus': return { fill: '#5f1f1f', stroke: '#ff3b30' };
+      case 'runner': return { fill: '#8a6a25', stroke: '#e0b64f' };
+      default: return { fill: '#3f6b34', stroke: '#7ee06a' };
+    }
   }
 
   private drawDropArrows(frame: RenderFrame): void {

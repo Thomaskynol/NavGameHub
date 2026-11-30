@@ -1,7 +1,16 @@
-// Horda Fase 2 — diretor de ondas (servidor, autoridade).
-// O1 Errante + O2 Corredor; telegrafo 1.5s; cap de ativos 30-70;
-// flow-field BFS recalculado ~0.5s nos 2 mapas; anti-stall básico.
-import { ARENA, HORDE, pointBlockedByObstacle, spawnsFor } from '@vava/shared';
+// Horda Fase 3 — diretor de ondas (servidor, autoridade).
+// O1 Errante, O2 Corredor, O4 Brutamontes, O6 Cuspidor (para ~350px,
+// projétil ácido 300px/s dano~10 recarga 2.5s, respeita parede),
+// chefe Colosso O5/O10/O15 (HP ~2500 escala onda+jogadores, invoca
+// Errante/Corredor com cap, investe telegrafado, morte limpa adds).
+// Curva HP/vel/dano por onda + escala de jogadores no HP.
+import {
+  ARENA,
+  HORDE,
+  pointBlockedByObstacle,
+  segmentCircleHit,
+  spawnsFor,
+} from '@vava/shared';
 import type { MapId, Obstacle, ZombieKind } from '@vava/shared';
 
 export interface Zombie {
@@ -15,8 +24,18 @@ export interface Zombie {
   damage: number;
   attackInterval: number;
   attackCd: number;
+  radius: number;
   stuckT: number;
   lastDist: number;
+  // Cuspidor: recarga do cuspe.
+  rangedCd: number;
+  // Colosso: invocação e investida telegrafada.
+  summonCd: number;
+  chargeCd: number;
+  chargeState: 'idle' | 'windup' | 'dash';
+  chargeT: number;
+  chargeDx: number;
+  chargeDy: number;
 }
 
 export interface ZombieWarning {
@@ -41,34 +60,79 @@ export interface ZombieAttack {
   zombieId: number;
 }
 
-const BASE: Record<ZombieKind, { hp: number; speed: number; damage: number; interval: number }> = {
-  shambler: { hp: 80, speed: 70, damage: 12, interval: 1.0 },
-  runner: { hp: 50, speed: 150, damage: 8, interval: 0.8 },
+export interface Acid {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  damage: number;
+}
+
+export interface AcidHit {
+  targetIndex: number;
+  damage: number;
+  x: number;
+  y: number;
+}
+
+const BASE: Record<ZombieKind, { hp: number; speed: number; damage: number; interval: number; radius: number }> = {
+  shambler: { hp: 80, speed: 70, damage: 12, interval: 1.0, radius: HORDE.zombieRadius },
+  runner: { hp: 50, speed: 150, damage: 8, interval: 0.8, radius: HORDE.zombieRadius },
+  brute: { hp: 450, speed: 55, damage: 30, interval: 1.5, radius: HORDE.bruteRadius },
+  spitter: { hp: 70, speed: 60, damage: 10, interval: 2.5, radius: HORDE.zombieRadius },
+  colossus: { hp: HORDE.bossBaseHp, speed: 50, damage: 40, interval: 1.2, radius: HORDE.bossRadius },
 };
 
-const CELL = 96;
+/** Raio de colisão/acerto por tipo (balas usam o mesmo). */
+export function radiusFor(kind: ZombieKind): number {
+  return BASE[kind].radius;
+}
+
+/** Chefe a cada 5 ondas (5, 10, 15...). */
+export function isBossWave(wave: number): boolean {
+  return wave >= HORDE.bossEvery && wave % HORDE.bossEvery === 0;
+}
 
 /** Reservas iniciais: 2 + ceil(n/2), máx. 6. */
 export function initialReserves(playerCount: number): number {
   return Math.min(HORDE.maxReserves, 2 + Math.ceil(playerCount / 2));
 }
 
-/** Orçamento base × escala (1 + 0.15×(n-2)). */
+/** Orçamento base × escala (1 + 0,15×(n-2)). */
 export function budgetForWave(wave: number, playerCount: number): number {
   const base = HORDE.baseBudget + HORDE.budgetPerWave * (wave - 1);
   return Math.round(base * (1 + HORDE.playerScale * (playerCount - 2)));
 }
 
-/** Onda 1 só Errante; Onda 2+ mistura ~30% Corredores. */
+/**
+ * Composição por onda (desbloqueio progressivo):
+ * O1 só Errante; O2+ ~30% Corredores; O4+ ~15% Brutamontes;
+ * O6+ ~10% Cuspidores. O chefe entra à parte (startWave).
+ */
 export function compositionForWave(wave: number, budget: number): ZombieKind[] {
-  const kinds: ZombieKind[] = [];
   if (wave < 2) {
-    for (let i = 0; i < budget; i += 1) kinds.push('shambler');
-    return kinds;
+    return Array.from({ length: budget }, () => 'shambler' as ZombieKind);
   }
-  const runners = Math.floor(budget * 0.3);
-  for (let i = 0; i < budget - runners; i += 1) kinds.push('shambler');
+  let remaining = budget;
+  let spitters = 0;
+  let brutes = 0;
+  if (wave >= HORDE.spitterWave) {
+    spitters = Math.floor(budget * 0.1);
+    remaining -= spitters;
+  }
+  if (wave >= HORDE.bruteWave) {
+    brutes = Math.floor(remaining * 0.15);
+    remaining -= brutes;
+  }
+  const runners = Math.floor(remaining * 0.3);
+  const shamblers = remaining - runners;
+  const kinds: ZombieKind[] = [];
+  for (let i = 0; i < shamblers; i += 1) kinds.push('shambler');
   for (let i = 0; i < runners; i += 1) kinds.push('runner');
+  for (let i = 0; i < brutes; i += 1) kinds.push('brute');
+  for (let i = 0; i < spitters; i += 1) kinds.push('spitter');
   // Embaralha sem viés de posição (spawn distribuído, não em bloco).
   for (let i = kinds.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -85,11 +149,15 @@ export function activeCapFor(wave: number, playerCount: number): number {
   return Math.min(HORDE.activeMax, Math.max(HORDE.activeMin, cap));
 }
 
+const CELL = 96;
+
 export class HordeDirector {
   readonly zombies: Zombie[] = [];
   readonly warnings: ZombieWarning[] = [];
+  readonly acids: Acid[] = [];
   private queue: ZombieKind[] = [];
   private nextId = 1;
+  private nextAcidId = 1;
   private spawnT = 0;
   private wave = 0;
   private playerCount = 0;
@@ -109,8 +177,11 @@ export class HordeDirector {
     this.wave = wave;
     this.playerCount = playerCount;
     this.queue = compositionForWave(wave, budgetForWave(wave, playerCount));
+    // Chefe + mix: 1 Colosso na frente da fila (spawn telegrafado normal).
+    if (isBossWave(wave)) this.queue.unshift('colossus');
     this.zombies.length = 0;
     this.warnings.length = 0;
+    this.acids.length = 0;
     this.spawnT = 0;
     this.gridReady = false;
     this.fieldKey = '';
@@ -129,6 +200,18 @@ export class HordeDirector {
     return this.remaining() === 0;
   }
 
+  bossAlive(): boolean {
+    return this.zombies.some((z) => z.kind === 'colossus');
+  }
+
+  /** Morte do Colosso limpa os adds: fila + avisos + zumbis restantes + ácidos. */
+  bossDownCleanup(): void {
+    this.queue.length = 0;
+    this.warnings.length = 0;
+    this.zombies.length = 0;
+    this.acids.length = 0;
+  }
+
   /** Dano de jogador (bala/granada/chama); retorna se matou. */
   damageZombie(id: number, damage: number): { died: boolean; x: number; y: number; kind: ZombieKind } | null {
     const index = this.zombies.findIndex((z) => z.id === id);
@@ -144,7 +227,7 @@ export class HordeDirector {
     dt: number,
     targets: readonly ZombieTarget[],
     obstacles: readonly Obstacle[],
-  ): { attacks: ZombieAttack[]; warned: ZombieWarning[] } {
+  ): { attacks: ZombieAttack[]; warned: ZombieWarning[]; acidHits: AcidHit[] } {
     const warned: ZombieWarning[] = [];
     // Telegrafo: contagem regressiva vira zumbi vivo no mesmo ponto.
     for (let i = this.warnings.length - 1; i >= 0; i -= 1) {
@@ -180,13 +263,48 @@ export class HordeDirector {
     this.recalcField(targets, obstacles, dt);
 
     const attacks: ZombieAttack[] = [];
+    const acidHits: AcidHit[] = [];
     for (const zombie of this.zombies) {
       const target = this.nearestAlive(zombie, targets);
       if (!target) continue;
       const dx = target.pos.x - zombie.x;
       const dy = target.pos.y - zombie.y;
       const dist = Math.hypot(dx, dy);
-      if (dist <= HORDE.attackRange) {
+      const range = zombie.kind === 'colossus' ? HORDE.bossAttackRange : HORDE.attackRange;
+      if (zombie.kind === 'colossus') {
+        this.updateBoss(zombie, target.pos, targets, obstacles, dt, warned, attacks);
+        continue;
+      }
+      if (zombie.kind === 'spitter') {
+        // Para a ~350px e cospe ácido; corpo a corpo só se colar.
+        if (dist <= range) {
+          zombie.attackCd -= dt;
+          if (zombie.attackCd <= 0) {
+            zombie.attackCd = zombie.attackInterval;
+            attacks.push({
+              targetIndex: target.index,
+              damage: zombie.damage,
+              x: zombie.x,
+              y: zombie.y,
+              zombieId: zombie.id,
+            });
+          }
+        } else if (dist <= HORDE.spitRange) {
+          zombie.rangedCd -= dt;
+          zombie.attackCd = Math.min(zombie.attackCd, 0.2);
+          if (zombie.rangedCd <= 0) {
+            zombie.rangedCd = HORDE.spitInterval;
+            this.spitAcid(zombie, target.pos, obstacles);
+          }
+        } else {
+          zombie.rangedCd = Math.min(zombie.rangedCd, 0.5);
+          zombie.attackCd = Math.min(zombie.attackCd, 0.2);
+          this.stepToward(zombie, targets, obstacles, dt);
+        }
+        this.checkStall(zombie, target.pos, targets, obstacles, dt);
+        continue;
+      }
+      if (dist <= range) {
         zombie.attackCd -= dt;
         if (zombie.attackCd <= 0) {
           zombie.attackCd = zombie.attackInterval;
@@ -204,28 +322,242 @@ export class HordeDirector {
       }
       this.checkStall(zombie, target.pos, targets, obstacles, dt);
     }
-    return { attacks, warned };
+    this.updateAcids(dt, targets, obstacles, acidHits);
+    return { attacks, warned, acidHits };
   }
 
   private makeZombie(kind: ZombieKind, x: number, y: number, id: number): Zombie {
     const base = BASE[kind];
     const hpMult = 1 + HORDE.hpPerWave * (this.wave - 1);
+    const playerMult = 1 + HORDE.playerScale * (this.playerCount - 2);
     const speedMult = Math.min(HORDE.speedCap, 1 + HORDE.speedPerWave * (this.wave - 1));
     const damageMult = Math.min(HORDE.damageCap, 1 + HORDE.damagePerWave * (this.wave - 1));
+    const hp = Math.round(base.hp * hpMult * playerMult);
     return {
       id,
       kind,
       x,
       y,
-      hp: Math.round(base.hp * hpMult),
-      maxHp: Math.round(base.hp * hpMult),
+      hp,
+      maxHp: hp,
       speed: base.speed * speedMult,
       damage: Math.round(base.damage * damageMult),
       attackInterval: base.interval,
       attackCd: 0,
+      radius: base.radius,
       stuckT: 0,
       lastDist: Number.POSITIVE_INFINITY,
+      rangedCd: HORDE.spitInterval,
+      summonCd: HORDE.bossSummonInterval,
+      chargeCd: HORDE.bossChargeInterval,
+      chargeState: 'idle',
+      chargeT: 0,
+      chargeDx: 0,
+      chargeDy: 0,
     };
+  }
+
+  /** Cuspidor: projétil de ácido em linha reta (~300px/s, dano~10, respeita parede). */
+  private spitAcid(zombie: Zombie, target: ZombieTarget, obstacles: readonly Obstacle[]): void {
+    const dx = target.x - zombie.x;
+    const dy = target.y - zombie.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.001) return;
+    // Parede entre cuspidor e alvo blinda o cuspe (como a granada).
+    if (this.segmentBlocked(zombie.x, zombie.y, target.x, target.y, obstacles)) return;
+    const damageMult = Math.min(HORDE.damageCap, 1 + HORDE.damagePerWave * (this.wave - 1));
+    const damage = Math.round(HORDE.spitDamage * damageMult);
+    this.acids.push({
+      id: this.nextAcidId++,
+      x: zombie.x,
+      y: zombie.y,
+      vx: (dx / len) * HORDE.spitSpeed,
+      vy: (dy / len) * HORDE.spitSpeed,
+      life: HORDE.acidLifetime,
+      damage,
+    });
+  }
+
+  /** Colosso: corpo a corpo + invoca Errante/Corredor + investe telegrafado. */
+  private updateBoss(
+    zombie: Zombie,
+    target: ZombieTarget,
+    targets: readonly ZombieTarget[],
+    obstacles: readonly Obstacle[],
+    dt: number,
+    warned: ZombieWarning[],
+    attacks: ZombieAttack[],
+  ): void {
+    // Investida telegrafada: windup parado (1s) → dash rápido (0.6s).
+    if (zombie.chargeState !== 'idle') {
+      zombie.chargeT -= dt;
+      if (zombie.chargeState === 'windup') {
+        if (zombie.chargeT <= 0) {
+          zombie.chargeState = 'dash';
+          zombie.chargeT = HORDE.bossChargeTime;
+        }
+      } else {
+        zombie.x += zombie.chargeDx * HORDE.bossChargeSpeed * dt;
+        zombie.y += zombie.chargeDy * HORDE.bossChargeSpeed * dt;
+        this.resolve(zombie, obstacles);
+        if (zombie.chargeT <= 0) {
+          zombie.chargeState = 'idle';
+          zombie.chargeCd = HORDE.bossChargeInterval;
+        }
+      }
+      // Durante a investida o contato ainda fere (raio do chefe).
+      const dist = Math.hypot(target.x - zombie.x, target.y - zombie.y);
+      if (dist <= HORDE.bossAttackRange) {
+        zombie.attackCd -= dt;
+        if (zombie.attackCd <= 0) {
+          zombie.attackCd = zombie.attackInterval;
+          const idx = this.indexOf(targets, target);
+          if (idx >= 0) {
+            attacks.push({
+              targetIndex: idx,
+              damage: zombie.damage,
+              x: zombie.x,
+              y: zombie.y,
+              zombieId: zombie.id,
+            });
+          }
+        }
+      }
+      return;
+    }
+    zombie.chargeCd -= dt;
+    if (zombie.chargeCd <= 0) {
+      const dx = target.x - zombie.x;
+      const dy = target.y - zombie.y;
+      const len = Math.hypot(dx, dy) || 1;
+      zombie.chargeState = 'windup';
+      zombie.chargeT = HORDE.bossChargeWindup;
+      zombie.chargeDx = dx / len;
+      zombie.chargeDy = dy / len;
+      return;
+    }
+    // Invocação periódica (Errante/Corredor) com cap de ativos.
+    zombie.summonCd -= dt;
+    if (zombie.summonCd <= 0) {
+      zombie.summonCd = HORDE.bossSummonInterval;
+      const cap = activeCapFor(this.wave, this.playerCount);
+      const total = this.queue.length + this.warnings.length + this.zombies.length;
+      for (let i = 0; i < 2 && total + i < cap; i += 1) {
+        const kind: ZombieKind = Math.random() < 0.5 ? 'shambler' : 'runner';
+        const spot = this.nearSpot(zombie as unknown as ZombieTarget, obstacles, 70);
+        const warning: ZombieWarning = {
+          id: this.nextId++,
+          kind,
+          x: spot ? spot.x : zombie.x,
+          y: spot ? spot.y : zombie.y,
+          t: HORDE.telegraphSeconds,
+        };
+        this.warnings.push(warning);
+        warned.push(warning);
+      }
+    }
+    const dist = Math.hypot(target.x - zombie.x, target.y - zombie.y);
+    if (dist <= HORDE.bossAttackRange) {
+      zombie.attackCd -= dt;
+      if (zombie.attackCd <= 0) {
+        zombie.attackCd = zombie.attackInterval;
+        const idx = this.indexOf(targets, target);
+        if (idx >= 0) {
+          attacks.push({
+            targetIndex: idx,
+            damage: zombie.damage,
+            x: zombie.x,
+            y: zombie.y,
+            zombieId: zombie.id,
+          });
+        }
+      }
+    } else {
+      zombie.attackCd = Math.min(zombie.attackCd, 0.2);
+      this.stepToward(zombie, targets, obstacles, dt);
+    }
+    this.checkStall(zombie, target, targets, obstacles, dt);
+  }
+
+  private indexOf(targets: readonly ZombieTarget[], target: ZombieTarget): number {
+    for (let i = 0; i < targets.length; i += 1) {
+      if (targets[i] === target) return i;
+    }
+    return -1;
+  }
+
+  /** Ácido: anda reto, morre na parede (como granada) e fere ao tocar. */
+  private updateAcids(
+    dt: number,
+    targets: readonly ZombieTarget[],
+    obstacles: readonly Obstacle[],
+    hits: AcidHit[],
+  ): void {
+    for (let i = this.acids.length - 1; i >= 0; i -= 1) {
+      const acid = this.acids[i]!;
+      const startX = acid.x;
+      const startY = acid.y;
+      acid.x += acid.vx * dt;
+      acid.y += acid.vy * dt;
+      acid.life -= dt;
+      let dead = acid.life <= 0;
+      if (!dead) {
+        for (const obstacle of obstacles) {
+          const t = segmentCircleHit(
+            startX,
+            startY,
+            acid.x,
+            acid.y,
+            obstacle.x,
+            obstacle.y,
+            obstacle.radius + HORDE.acidRadius,
+          );
+          if (t !== null) {
+            dead = true;
+            break;
+          }
+        }
+      }
+      if (!dead) {
+        if (
+          acid.x < ARENA.inset ||
+          acid.y < ARENA.inset ||
+          acid.x > ARENA.width - ARENA.inset ||
+          acid.y > ARENA.height - ARENA.inset
+        ) {
+          dead = true;
+        }
+      }
+      if (!dead) {
+        for (let ti = 0; ti < targets.length; ti += 1) {
+          const target = targets[ti]!;
+          if (!target.alive) continue;
+          const dx = target.x - acid.x;
+          const dy = target.y - acid.y;
+          if (dx * dx + dy * dy <= (15 + HORDE.acidRadius) * (15 + HORDE.acidRadius)) {
+            hits.push({ targetIndex: ti, damage: acid.damage, x: acid.x, y: acid.y });
+            dead = true;
+            break;
+          }
+        }
+      }
+      if (dead) this.acids.splice(i, 1);
+    }
+  }
+
+  private segmentBlocked(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    obstacles: readonly Obstacle[],
+  ): boolean {
+    for (const obstacle of obstacles) {
+      if (obstacle.kind !== 'wall') continue;
+      const t = segmentCircleHit(x1, y1, x2, y2, obstacle.x, obstacle.y, obstacle.radius);
+      if (t !== null) return true;
+    }
+    return false;
   }
 
   private nearestAlive(
@@ -400,7 +732,7 @@ export class HordeDirector {
       for (const obstacle of obstacles) {
         const ox = zombie.x - obstacle.x;
         const oy = zombie.y - obstacle.y;
-        const minimum = obstacle.radius + HORDE.zombieRadius;
+        const minimum = obstacle.radius + zombie.radius;
         const distSq = ox * ox + oy * oy;
         if (distSq >= minimum * minimum) continue;
         const dist = Math.sqrt(distSq);
@@ -410,10 +742,10 @@ export class HordeDirector {
         zombie.y = obstacle.y + ny * minimum;
       }
     }
-    const minX = ARENA.inset + HORDE.zombieRadius;
-    const maxX = ARENA.width - ARENA.inset - HORDE.zombieRadius;
-    const minY = ARENA.inset + HORDE.zombieRadius;
-    const maxY = ARENA.height - ARENA.inset - HORDE.zombieRadius;
+    const minX = ARENA.inset + zombie.radius;
+    const maxX = ARENA.width - ARENA.inset - zombie.radius;
+    const minY = ARENA.inset + zombie.radius;
+    const maxY = ARENA.height - ARENA.inset - zombie.radius;
     zombie.x = Math.max(minX, Math.min(maxX, zombie.x));
     zombie.y = Math.max(minY, Math.min(maxY, zombie.y));
   }
@@ -433,7 +765,7 @@ export class HordeDirector {
     zombie.stuckT = 0;
     zombie.lastDist = dist;
     if (progressed >= 10 || dist <= HORDE.attackRange + 40) return;
-    const spot = this.nearSpot(target, obstacles);
+    const spot = this.nearSpot(target, obstacles, 90);
     if (spot) {
       zombie.x = spot.x;
       zombie.y = spot.y;
@@ -443,10 +775,12 @@ export class HordeDirector {
   private nearSpot(
     target: ZombieTarget,
     obstacles: readonly Obstacle[],
+    distance = 90,
   ): { x: number; y: number } | null {
+    const d = distance;
     const offsets = [
-      [90, 0], [-90, 0], [0, 90], [0, -90],
-      [130, 70], [-130, 70], [130, -70], [-130, -70],
+      [d, 0], [-d, 0], [0, d], [0, -d],
+      [d * 1.4, d * 0.7], [-d * 1.4, d * 0.7], [d * 1.4, -d * 0.7], [-d * 1.4, -d * 0.7],
     ] as const;
     for (const [ox, oy] of offsets) {
       const x = target.x + ox;

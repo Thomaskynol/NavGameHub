@@ -21,7 +21,7 @@ import { Connection } from './net.js';
 import { playExplosion } from './audio.js';
 import { Predictor } from './predictor.js';
 import { Renderer } from './renderer.js';
-import type { RenderBullet, RenderDrop, RenderGrenade, RenderPlayer, RenderPowerup, RenderZombie } from './renderer.js';
+import type { RenderAcid, RenderBullet, RenderDrop, RenderGrenade, RenderPlayer, RenderPowerup, RenderZombie } from './renderer.js';
 
 type JoinRequest =
   | { t: 'create'; name: string; code?: string; htok?: string | null }
@@ -564,6 +564,19 @@ export class Game {
         this.effects.spawnDropWarning(event.x, event.y);
         break;
 
+      case 'bossSpawn':
+        this.hud.addSystem(`Chefe na onda ${event.wave}! Foco de fogo!`);
+        this.effects.addShake(0.85);
+        break;
+
+      case 'bossDown':
+        this.hud.addSystem(`Chefe da onda ${event.wave} caiu! Onda limpa.`);
+        if (this.playerId) {
+          this.hitMarkerUntil = performance.now() + 280;
+          this.hitMarkerKind = 'kill';
+        }
+        break;
+
       case 'zombieKill': {
         this.effects.spawnKill(event.x, event.y, '#7ee06a');
         if (event.killerId === this.playerId) {
@@ -676,6 +689,7 @@ export class Game {
     const drops: RenderDrop[] = [];
     const powerups: RenderPowerup[] = [];
     const zombies: RenderZombie[] = [];
+    const acids: RenderAcid[] = [];
     const dropTargets: { x: number; y: number }[] = [];
 
     if (pair) {
@@ -741,6 +755,17 @@ export class Game {
           x: before ? lerp(before.x, zombie.x, pair.t) : zombie.x,
           y: before ? lerp(before.y, zombie.y, pair.t) : zombie.y,
           health: zombie.health,
+          maxHealth: (zombie as { maxHealth?: number }).maxHealth,
+          charging: (zombie as { charging?: boolean }).charging,
+        });
+      }
+
+      for (const acid of pair.after.acids ?? []) {
+        const before = pair.before.acids?.find((candidate) => candidate.id === acid.id);
+        acids.push({
+          id: acid.id,
+          x: before ? lerp(before.x, acid.x, pair.t) : acid.x,
+          y: before ? lerp(before.y, acid.y, pair.t) : acid.y,
         });
       }
     }
@@ -803,6 +828,7 @@ export class Game {
         drops,
         powerups,
         zombies,
+        acids,
         dropTargets,
         selfId: this.playerId,
         mouse: this.input.getMouse(),

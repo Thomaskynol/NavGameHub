@@ -50,7 +50,7 @@ import type {
   ServerMessage,
   Snapshot,
 } from '@vava/shared';
-import { HordeDirector, initialReserves } from './horde.js';
+import { HordeDirector, initialReserves, isBossWave, radiusFor } from './horde.js';
 
 export interface RoomClient {
   send(message: ServerMessage): void;
@@ -170,6 +170,7 @@ export class Room {
   hordeWave = 0;
   hordeState: HordeWaveState | null = null;
   hordeNextIn = 0;
+  hordeRunTime = 0;
   tick = 0;
   emptySince: number | null = Date.now();
   private voting = false;
@@ -447,6 +448,11 @@ export class Room {
   private updatePhase(dt: number): void {
     if (this.phase === 'cardSelection') {
       this.cardSelectionTimer -= dt;
+      // Horda: o timer da run segue contando na escolha de cartas.
+      if (this.mode === 'horde') {
+        this.hordeRunTime += dt;
+        this.timeLeft = this.hordeRunTime;
+      }
       if (this.cardSelectionTimer <= 0) {
         this.finishCardSelection();
       }
@@ -519,7 +525,8 @@ export class Room {
   /** Ciclo da horda (só em playing/horde): preparing→active→intermission. */
   private updateHorde(dt: number): void {
     if (!this.horde || !this.hordeState) return;
-    this.timeLeft += dt;
+    this.hordeRunTime += dt;
+    this.timeLeft = this.hordeRunTime;
     if (this.hordeState !== 'active') {
       this.hordeNextIn -= dt;
       if (this.hordeNextIn <= 0) {
@@ -527,6 +534,9 @@ export class Room {
         this.horde.startWave(this.hordeWave, this.players.size);
         this.hordeState = 'active';
         this.emit({ type: 'waveStart', wave: this.hordeWave });
+        if (isBossWave(this.hordeWave)) {
+          this.emit({ type: 'bossSpawn', wave: this.hordeWave });
+        }
       }
       return;
     }
@@ -536,7 +546,7 @@ export class Room {
       y: player.physics.y,
       alive: player.alive,
     }));
-    const { attacks, warned } = this.horde.update(dt, targets, this.activeObstacles());
+    const { attacks, warned, acidHits } = this.horde.update(dt, targets, this.activeObstacles());
     for (const warning of warned) {
       this.emit({ type: 'zombieWarning', x: warning.x, y: warning.y, kind: warning.kind });
     }
@@ -544,6 +554,12 @@ export class Room {
       const target = list[attack.targetIndex];
       if (target && target.alive) {
         this.damageHordePlayer(target, attack.damage, attack.x, attack.y);
+      }
+    }
+    for (const hit of acidHits) {
+      const target = list[hit.targetIndex];
+      if (target && target.alive) {
+        this.damageHordePlayer(target, hit.damage, hit.x, hit.y);
       }
     }
     if (!this.horde.isClear()) return;
@@ -566,6 +582,9 @@ export class Room {
     this.emit({ type: 'waveClear', wave: this.hordeWave });
     this.hordeState = 'intermission';
     this.hordeNextIn = HORDE.intermissionSeconds;
+    // Cartas por onda na Horda: reusa a escolha do FFA (10s, fim antecipado,
+    // máx. 3 FIFO). O timer da próxima onda pausa no cardSelection.
+    if (this.players.size > 0) this.startCardSelection();
   }
 
   /** Dano de zumbi em jogador (fogo amigo não existe na horda). */
@@ -719,6 +738,7 @@ export class Room {
       this.hordeWave = 0;
       this.hordeState = 'preparing';
       this.hordeNextIn = HORDE.prepareSeconds;
+      this.hordeRunTime = 0;
       this.timeLeft = 0;
     } else {
       this.horde = null;
@@ -1218,6 +1238,7 @@ export class Room {
       if (result?.died) {
         shooter.kills += 1;
         this.emit({ type: 'zombieKill', killerId: shooter.id, x: result.x, y: result.y, kind: result.kind });
+        this.onZombieDied(result.kind);
       }
     }
   }
@@ -1420,6 +1441,7 @@ export class Room {
       if (result?.died && shooter) {
         shooter.kills += 1;
         this.emit({ type: 'zombieKill', killerId: shooter.id, x: result.x, y: result.y, kind: result.kind });
+        this.onZombieDied(result.kind);
       }
     }
 
@@ -1756,6 +1778,13 @@ export class Room {
     this.finishCardSelection();
   }
 
+  /** Colosso morto: limpa os adds, encerra a onda, a run continua. */
+  private onZombieDied(kind: string): void {
+    if (kind !== 'colossus' || !this.horde || this.hordeState !== 'active') return;
+    this.horde.bossDownCleanup();
+    this.emit({ type: 'bossDown', wave: this.hordeWave });
+  }
+
   private applyCard(player: ServerPlayer, card: CardType): void {
     if (player.cards.length >= 3) {
       player.cards.shift();
@@ -1915,7 +1944,7 @@ export class Room {
             bullet.y,
             zombie.x,
             zombie.y,
-            HORDE.zombieRadius + PISTOL.bulletRadius,
+            radiusFor(zombie.kind) + PISTOL.bulletRadius,
           );
           if (t !== null && t < hitT) {
             hitT = t;
@@ -2058,6 +2087,7 @@ export class Room {
     if (result.died) {
       shooter.kills += 1;
       this.emit({ type: 'zombieKill', killerId: shooter.id, x: result.x, y: result.y, kind: result.kind });
+      this.onZombieDied(result.kind);
     }
   }
 
@@ -2172,8 +2202,9 @@ export class Room {
         type: spawn.type,
       }));
 
-    // Horda: zumbis vivos + telegrafos (health 0) e estado da onda.
+    // Horda: zumbis vivos + telegrafos (health 0), ácidos e estado da onda.
     let zombies: NetZombie[] | undefined;
+    let acids: Snapshot['acids'];
     let horde: Snapshot['horde'];
     if (this.mode === 'horde' && this.horde && this.hordeState) {
       zombies = [
@@ -2190,8 +2221,17 @@ export class Room {
           x: round(zombie.x),
           y: round(zombie.y),
           health: zombie.hp,
+          maxHealth: zombie.maxHp,
+          ...(zombie.kind === 'colossus' && zombie.chargeState !== 'idle'
+            ? { charging: true as const }
+            : {}),
         })),
       ];
+      acids = this.horde.acids.map((acid) => ({
+        id: acid.id,
+        x: round(acid.x),
+        y: round(acid.y),
+      }));
       horde = {
         wave: this.hordeWave,
         waveState: this.hordeState,
@@ -2199,6 +2239,7 @@ export class Room {
         reserves: this.hordeReserves,
         result: this.hordeResult,
         nextWaveIn: round(this.hordeNextIn),
+        runTime: round(this.hordeRunTime),
       };
     }
 
@@ -2252,6 +2293,7 @@ export class Room {
       drops,
       powerups,
       ...(zombies ? { zombies } : {}),
+      ...(acids ? { acids } : {}),
       ...(horde ? { horde } : {}),
       you: self,
       ...(this.phase === 'cardSelection'

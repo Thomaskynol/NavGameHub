@@ -380,6 +380,45 @@ export class Hud {
     this.updateBuffs(snapshot.you);
   }
 
+  private formatRunTime(seconds: number): string {
+    const total = Math.max(0, Math.floor(seconds));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  private bossBar: HTMLElement | null = null;
+  private bossFill: HTMLElement | null = null;
+
+  private updateBossBar(boss: { hp: number; max: number } | null): void {
+    if (!boss) {
+      this.bossBar?.classList.add('hidden');
+      return;
+    }
+    if (!this.bossBar) {
+      const bar = document.createElement('div');
+      bar.id = 'boss-bar';
+      bar.className = 'boss-bar';
+      const label = document.createElement('span');
+      label.className = 'boss-label';
+      label.textContent = 'COLOSSO';
+      const track = document.createElement('div');
+      track.className = 'bar boss-track';
+      const fill = document.createElement('div');
+      fill.id = 'boss-fill';
+      track.append(fill);
+      bar.append(label, track);
+      document.getElementById('hud')?.append(bar);
+      this.bossBar = bar;
+      this.bossFill = fill;
+    }
+    this.bossBar.classList.remove('hidden');
+    if (this.bossFill) {
+      const pct = boss.max > 0 ? Math.max(0, Math.min(100, (boss.hp / boss.max) * 100)) : 0;
+      this.bossFill.style.width = `${pct}%`;
+    }
+  }
+
   setPing(latency: number): void {
     const rounded = Math.round(latency);
     if (rounded === this.lastPing) return;
@@ -536,13 +575,20 @@ export class Hud {
   }
 
   private updateTimer(snapshot: Snapshot): void {
-    // Horda: topo mostra ONDA N + restantes + reservas (sem timer regressivo).
+    // Horda: topo mostra ONDA N + restantes + reservas + tempo + barra do chefe.
     if (snapshot.mode === 'horde' && snapshot.horde) {
       const horde = snapshot.horde;
-      this.timer.textContent = `ONDA ${horde.wave} · ${horde.remaining} ZUMBIS · ${horde.reserves} RES`;
+      const run = this.formatRunTime(horde.runTime ?? snapshot.timeLeft);
+      const boss = (snapshot.zombies ?? []).find((z) => z.kind === 'colossus' && z.health > 0);
+      const bossTxt = boss
+        ? ` · CHEFE ${boss.health}/${boss.maxHealth ?? boss.health}`
+        : '';
+      this.timer.textContent = `ONDA ${horde.wave} · ${horde.remaining} ZUMBIS · ${horde.reserves} RES · ${run}${bossTxt}`;
       this.timer.classList.remove('urgent');
+      this.updateBossBar(boss ? { hp: boss.health, max: boss.maxHealth ?? boss.health } : null);
       return;
     }
+    this.updateBossBar(null);
     if (snapshot.phase === 'ended') {
       this.timer.textContent = 'FIM';
       this.timer.classList.remove('urgent');
@@ -672,12 +718,18 @@ export class Hud {
     this.ensureMatchEndReturn();
 
     this.nextMatchCount.textContent = String(Math.max(0, Math.ceil(snapshot.timeLeft)));
-    // Horda: resultado é a onda alcançada (MVP = mais abates de zumbi).
+    // Horda: resultado 8s com onda/tempo/abates/MVP (sem recorde).
     if (snapshot.mode === 'horde' && snapshot.horde) {
+      const sortedMvp = [...snapshot.players].sort(
+        (a, b) => b.kills - a.kills || a.deaths - b.deaths || a.name.localeCompare(b.name),
+      );
+      const mvp = sortedMvp[0];
+      const run = this.formatRunTime(snapshot.horde.runTime ?? 0);
+      const mvpTxt = mvp ? ` · MVP ${mvp.name} (${mvp.kills} abates)` : '';
       this.matchWinner.textContent =
         snapshot.horde.result === 'abandoned'
-          ? 'Partida encerrada (grupo saiu)'
-          : `Onda ${snapshot.horde.wave} — a horda venceu`;
+          ? `Partida encerrada (grupo saiu) · Onda ${snapshot.horde.wave} · ${run}${mvpTxt}`
+          : `Onda ${snapshot.horde.wave} — a horda venceu · ${run}${mvpTxt}`;
     } else {
       const winner = snapshot.winnerId
         ? snapshot.players.find((player) => player.id === snapshot.winnerId)

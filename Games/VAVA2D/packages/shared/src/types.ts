@@ -9,7 +9,7 @@ export type MapId = 'field' | 'city';
 
 export type GameMode = 'ffa' | 'horde';
 
-export type ZombieKind = 'shambler' | 'runner';
+export type ZombieKind = 'shambler' | 'runner' | 'brute' | 'spitter' | 'colossus';
 
 export interface NetZombie {
   id: number;
@@ -18,6 +18,16 @@ export interface NetZombie {
   y: number;
   /** 0 = telegrafo (aviso de spawn, ainda não nasceu). */
   health: number;
+  /** Máximo (barra do chefe); opcional para compat. */
+  maxHealth?: number;
+  /** Colosso em investida telegrafada (windup/dash). */
+  charging?: boolean;
+}
+
+export interface NetAcid {
+  id: number;
+  x: number;
+  y: number;
 }
 
 export type HordeWaveState = 'preparing' | 'active' | 'intermission';
@@ -30,6 +40,8 @@ export interface HordeState {
   reserves: number;
   result: 'wiped' | 'abandoned' | null;
   nextWaveIn: number;
+  /** Tempo de run (s, conta para cima) — resultado sem recorde. */
+  runTime: number;
 }
 
 export type WeaponType = 'pistol' | 'flamethrower' | 'shotgun' | 'minigun' | 'unarmed';
@@ -175,6 +187,8 @@ export interface Snapshot {
   powerups: NetPowerup[];
   /** Só no modo horda, com onda em andamento (telegrafos vêm com health 0). */
   zombies?: NetZombie[];
+  /** Projéteis de ácido do Cuspidor (só horda). */
+  acids?: NetAcid[];
   /** Só no modo horda, após o início da partida. */
   horde?: HordeState;
   you: SelfState;
@@ -208,4 +222,6 @@ export type GameEvent =
   | { type: 'zombieKill'; killerId: string; x: number; y: number; kind: ZombieKind }
   | { type: 'waveStart'; wave: number }
   | { type: 'waveClear'; wave: number }
+  | { type: 'bossSpawn'; wave: number }
+  | { type: 'bossDown'; wave: number }
   | { type: 'hordeEnd'; result: 'wiped' | 'abandoned'; wave: number };
