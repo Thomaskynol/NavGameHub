@@ -46,6 +46,11 @@ o endereço de cada interface sai no console e em `GET /api/info`).
   servidor valida progresso, voltas, posições e resultados projetando a posição
   no centerline (não confia no `s` do cliente). Colisão carro-carro resolve no
   servidor.
+- **Dinâmica do carro**: autoridade do cliente (simula posição/velocidade); o
+  servidor valida e relaya — clamp de velocidade, correção de parede via
+  `snap_self`, anti-teleport (queda ou avanço impossível de `s` não gera
+  progresso) e repasse de `steer`/`nit`/`off`/`dr` (`off` forçado pelo servidor
+  fora da pista).
 - **Relógio**: só o servidor marca tempo (offset estimado por ping/EMA).
 - **3D**: Three.js r160, cena procedural (pista, zebras, barreiras, decoração,
   partículas), sem texturas nem arquivos de mídia.
