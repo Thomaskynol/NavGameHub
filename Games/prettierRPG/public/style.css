@@ -92,6 +92,50 @@ button:hover{background:#7d6445}
 #finish-info{position:absolute;left:12px;bottom:108px;background:#2a1212ee;border:1px solid #e05252;padding:6px 10px;border-radius:8px;font-size:.9rem;z-index:15}
 #editor-faixa{position:absolute;top:44px;left:50%;transform:translateX(-50%);background:#12283aee;border:1px solid var(--azul);padding:4px 12px;border-radius:16px;font-size:.85rem;z-index:15}
 .treino-linha{display:flex;justify-content:space-between;font-size:.9rem;margin:3px 0}
+#painel-treino.treino-fechado #painel-treino-corpo{display:none}
+/* ===== POLISH game feel (só visual; sem mudar regras/contrato) ===== */
+/* toasts em fila: largura legível, sem tremer layout (transform já usado) */
+#toast{font-size:.95rem;font-weight:600;text-shadow:0 1px 3px #000}
+/* hit-flash nas barras DOM que perderam HP desde o último hud */
+@keyframes flashDano{0%{filter:brightness(2.4) saturate(1.4)}100%{filter:none}}
+.fbar.hp.levou-dano>i,.pe-bar.hp.levou-dano>i{animation:flashDano .35s ease-out}
+.fbar.hp.levou-dano,.pe-bar.hp.levou-dano{box-shadow:0 0 6px #ff5252}
+/* HP próprio sempre visível: fileira .eu + painel com destaque */
+.fileira.eu{background:#0e2a16;border:1px solid var(--verde);font-weight:700}
+.fileira.eu .fnome{color:#c9f5d2}
+.fileira.inimigo .fbar.hp{background:#2a0d0d;border:1px solid #000}
+#painel-jogador{border:1px solid var(--verde);box-shadow:0 0 10px #000c,0 0 0 1px #58c96b44}
+#painel-jogador .pe-nome.eu{color:#c9f5d2}
+/* inimigo na mira/lista: contraste */
+.fileira.inimigo .fnome{color:#ffc9c9}
+#painel-alvo .pe-nome.inimigo{color:#ffb3b3;text-shadow:0 1px 3px #000;font-weight:800}
+/* chips de efeito nome+tempo legíveis */
+.ef{font-size:.8rem;font-weight:700;padding:1px 8px;background:#000d;text-shadow:0 1px 2px #000}
+.pe-efs .ef{font-size:.82rem}
+/* cooldowns: nº + varredura, sem cobrir o custo */
+.tile .t-cdvar{z-index:0}
+.tile .t-cdnum{z-index:2;pointer-events:none}
+.tile .t-custo{position:absolute;right:4px;bottom:2px;z-index:3;font-size:.68rem;font-weight:800;color:#ffd54f;background:#000c;border:1px solid #6b543a;border-radius:4px;padding:0 4px;pointer-events:none}
+.tile .t-nome{position:relative;z-index:1}
+/* resposta imediata ao clique: pressed + aguardando ack */
+.tile{transition:transform .08s ease-out}
+.tile:active{transform:scale(.93)}
+@keyframes pulsoAck{0%,100%{outline:2px solid var(--ouro-claro);outline-offset:-2px}50%{outline:2px solid #ffffff22;outline-offset:-2px}}
+.tile.aguardando{animation:pulsoAck .8s ease-in-out infinite;cursor:wait}
+/* mira e finish: contraste */
+#mira-info{background:#000e;border:2px solid var(--ouro-claro);color:#fff;text-shadow:0 1px 2px #000}
+#finish-info{background:#2a1212f2;border:2px solid #e05252;color:#fff;font-weight:600}
+.pe-bar span{font-weight:800;text-shadow:0 1px 3px #000,0 0 2px #000}
+/* treino colapsável */
+#painel-treino h4{display:flex;justify-content:space-between;align-items:center}
+#btn-treino-toggle{min-width:30px}
+/* lobby e fim de partida legíveis */
+#lobby-lista .jog-linha:has(.ponto.eu){border-color:var(--verde);background:#0e2a1644}
+.result-caixa.vitoria{border:2px solid var(--verde);box-shadow:0 0 24px #58c96b33}
+#result-titulo{font-size:1.35rem;margin:0 0 10px}
+#result-tabela table{font-size:1rem}
+#result-tabela tr:nth-child(even) td{background:#ffffff08}
+#btn-voltar-lobby{font-size:1.1rem;padding:10px 22px}
 /* modal */
 .modal{position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;z-index:50;padding:12px}
 .modal-caixa{background:var(--pedra);border:1px solid var(--ouro);border-radius:12px;padding:16px;max-width:860px;width:100%;max-height:90vh;overflow:auto}

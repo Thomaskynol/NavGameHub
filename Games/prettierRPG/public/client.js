@@ -1,6 +1,14 @@
 'use strict';
 /* PrettierRPG cliente v1 — vanilla, sem CDN, tudo local. PT-BR. */
-const $ = (id) => document.getElementById(id);
+/* Cache de seletores: o loop de snapshot (~10Hz) reconsulta os mesmos
+   contêineres; o guarda isConnected invalida nós recriados (ex.: botões
+   de finish re-renderizados). Mesmo comportamento, sem thrash de lookup. */
+const $cache = new Map();
+const $ = (id) => {
+  let e = $cache.get(id);
+  if (!e || !e.isConnected) { e = document.getElementById(id); if (e) $cache.set(id, e); }
+  return e;
+};
 
 /* ---------- armazenamento local seguro (modo privado pode bloquear) ---------- */
 const Store = {
@@ -42,6 +50,8 @@ const AudioX = {
   vitoria() { [523, 659, 784].forEach((f, i) => this.tom(f, 0.18, 'triangle', 0.2, i * 0.13)); },
   derrota() { [400, 300, 200].forEach((f, i) => this.tom(f, 0.2, 'sine', 0.18, i * 0.14)); },
   wave() { this.tom(150, 0.4, 'sawtooth', 0.15, 0, 60); },
+  bloqueio() { this.tom(140, 0.12, 'triangle', 0.14); }, // absorvido/bloqueio por perto
+  cc() { this.tom(240, 0.16, 'square', 0.12, 0, -60); }, // stun/root/silence em mim
 };
 
 /* ---------- catálogo (docs/PRODUTO §§3, D–E; valores T8 Normal) ---------- */
@@ -318,6 +328,9 @@ function numAcum(id, x, y, valor, tipo) {
 function numTexto(g) { return (g.tipo === 'cura' ? '+' : g.soma < 0 ? '−' : '') + Math.round(Math.abs(g.soma)); }
 function numCor(g) { return g.tipo === 'cura' ? '#7be495' : '#ff6b6b'; }
 let prevHp = new Map(), prevEn = new Map();
+let prevKills = new Map(), prevVivo = new Map(), prevCCeu = '', prevWaveAtiva = false;
+let hpFlashDom = new Map(); // id -> hp p/ hit-flash da barra DOM (só visual)
+let ultimoEstado = null; // p/ limpar toast SÓ na transição lobby→jogo
 let prevMon = null, prevDum = null; // PvE: {hp, alive} do monstro / {hp} do boneco
 let modoTreino = false;
 let hub = null;
@@ -325,11 +338,44 @@ let editorRedeAberto = false; // treino em rede com editor aberto (servidor paus
 let acabando = null; // {alvo, inicio} p/ detectar interrupção de finish
 // shortcut: treino local usa números simplificados (AA/Q/W/E por arma); avisar equivalência parcial no help/toast.
 
+/* ---------- toasts agrupados (fila + throttle; sem spam 1 por evento) ---------- */
+const TOAST_MS = 2200;
+let filaToast = []; // informativos {msg, n, quando}; erros furam a fila (resposta imediata)
+let toastOcupado = false;
+let ultimoToast = { msg: '', quando: 0 };
 function toast(msg, sonoro) {
-  $('toast').textContent = msg;
+  if (!msg) return;
+  const agoraT = Date.now();
+  // mesma mensagem há <2,5 s (mostrada ou na fila): 1 aviso basta, sem reencenar
+  if (msg === ultimoToast.msg && agoraT - ultimoToast.quando < 2500) return;
+  if (filaToast.some((t) => t.msg === msg && agoraT - t.quando < 2500)) return;
+  if (sonoro === 'erro') { mostrarToastAgora(msg); return; } // erro é imediato
+  const last = filaToast[filaToast.length - 1];
+  if (last && last.msg === msg && agoraT - last.quando < 2500) { last.n++; last.quando = agoraT; return; }
+  if (filaToast.length >= 4) filaToast.shift(); // teto anti-spam
+  filaToast.push({ msg, n: 1, quando: agoraT });
+  mostrarProxToast();
+}
+function mostrarToastAgora(msg) {
   clearTimeout(toastT);
-  toastT = setTimeout(() => { $('toast').textContent = ''; }, 2800);
-  if (sonoro === 'erro') AudioX.erro();
+  filaToast.length = 0; toastOcupado = false; // erro limpa informativos pendentes
+  ultimoToast = { msg, quando: Date.now() };
+  $('toast').textContent = msg;
+  toastT = setTimeout(() => { try { $('toast').textContent = ''; } catch {} }, TOAST_MS);
+}
+function mostrarProxToast() {
+  if (toastOcupado) return;
+  const t = filaToast.shift();
+  if (!t) return;
+  toastOcupado = true;
+  ultimoToast = { msg: t.msg, quando: Date.now() };
+  $('toast').textContent = t.n > 1 ? `${t.msg} (×${t.n})` : t.msg;
+  clearTimeout(toastT);
+  toastT = setTimeout(() => {
+    toastOcupado = false;
+    if (filaToast.length) mostrarProxToast();
+    else { try { $('toast').textContent = ''; } catch {} }
+  }, TOAST_MS);
 }
 function erroTela(msg) {
   const emLobby = !$('tela-lobby').classList.contains('oculto');
@@ -1039,7 +1085,9 @@ function consumirEvento(e) {
   lastEvent = e;
   if (!e || modoTreino) return;
   // Sons seguem eventos (fonte única; deltas só geram números). Mute/volume no AudioX.
-  if (e.kind === 'hit') {
+  if (e.kind === 'blocked') {
+    if (alvoPertoDoEvento(e)) AudioX.bloqueio(); // absorvido por perto tem som próprio
+  } else if (e.kind === 'hit') {
     if (alvoPertoDoEvento(e)) AudioX.acerto();
     if ((e.healed || 0) > 0) {
       const t = (snap.players || []).find((p) => p.id === e.target);
@@ -1077,6 +1125,34 @@ function detectarDeltas(s) {
       acabando = null;
     }
   }
+  // Feedback de eventos sem som próprio (só UI; regras intactas):
+  // kill perto (som), minha eliminação (toast+som), meu respawn (som),
+  // início da wave (som+toast) e CC novo em mim (stun/root/silence → som).
+  for (const p of s.players) {
+    const kA = prevKills.get(p.id);
+    if (kA !== undefined && p.kills > kA) {
+      if (p.id === myId) { toast(`⚔ Você eliminou! (${p.kills} elim.)`); AudioX.morte(); }
+      else if (estaPertoMim(p)) AudioX.morte();
+    }
+    prevKills.set(p.id, p.kills);
+    const vA = prevVivo.get(p.id);
+    if (vA === false && p.alive && p.id === myId) { AudioX.respawn(); toast('↩ De volta à arena (proteção 3 s).'); }
+    prevVivo.set(p.id, !!p.alive);
+  }
+  const waveAtiva = !!(s.wave && s.wave.active);
+  if (waveAtiva && !prevWaveAtiva && eu && eu.alive) {
+    AudioX.wave();
+    toast('🌊 A onda começou a fechar — fique dentro do círculo!');
+  }
+  prevWaveAtiva = waveAtiva;
+  if (eu && eu.alive) {
+    const ccEu = (eu.effects || eu.efeitos || [])
+      .map((e) => typeof e === 'string' ? e : (e.id || ''))
+      .filter((id) => id === 'stun' || id === 'root' || id === 'silence')
+      .sort().join(',');
+    if (ccEu && ccEu !== prevCCeu) AudioX.cc();
+    prevCCeu = ccEu;
+  } else if (!eu) { prevCCeu = ''; }
   // aceite de skill (fallback p/ servidor sem ack): som SÓ com evidência NOVA no
   // snapshot — nunca por CD pré-existente. Com ack, o ack consome primeiro.
   // Vale p/ 1º uso (CD do slot cresceu vs baseline ou cast/chan novo surgiu) e p/ 2º E
@@ -1132,7 +1208,10 @@ function detectarDeltas(s) {
   // PvE: monstro e boneco na MESMA janela fixa + privacidade (números reais, sem reset/respawn).
   const mo = s.monster;
   if (mo) {
-    if (!mo.alive) prevMon = { hp: mo.hp, alive: false };
+    if (!mo.alive) {
+      if (prevMon && prevMon.alive) AudioX.morte(); // monstro caiu (PvE): som, sem fingir número
+      prevMon = { hp: mo.hp, alive: false };
+    }
     else {
       if (prevMon && prevMon.alive && mo.hp !== prevMon.hp) {
         const diff = mo.hp - prevMon.hp;
@@ -1180,6 +1259,7 @@ function mostrarMenu() {
 }
 function render(s) {
   if (s.state === 'lobby') {
+    ultimoEstado = s.state;
     $('tela-menu').classList.add('oculto');
     $('tela-jogo').classList.add('oculto');
     $('tela-lobby').classList.remove('oculto');
@@ -1190,8 +1270,13 @@ function render(s) {
     $('tela-lobby').classList.add('oculto');
     $('tela-menu').classList.add('oculto');
     $('tela-jogo').classList.remove('oculto');
-    // Limpa toast do lobby ao iniciar (ex.: "Pronto! Aguardando…") — não persiste em jogo.
-    try { $('toast').textContent = ''; clearTimeout(toastT); } catch {}
+    // Limpa toast do lobby SÓ na transição p/ jogo (ex.: "Pronto! Aguardando…"):
+    // durante a partida os toasts seguem a fila (sem apagar a cada snapshot ~10Hz).
+    if (ultimoEstado !== s.state) {
+      filaToast.length = 0; toastOcupado = false;
+      try { $('toast').textContent = ''; clearTimeout(toastT); } catch {}
+    }
+    ultimoEstado = s.state;
     ajustarCanvas(); // R1 §5: remediar 300x300 do load na entrada em jogo
     desenhar(s);
     hud(s);
@@ -1248,6 +1333,8 @@ function mostrarResultado(s) {
   const vitoriaMinha = (s.winners || []).includes(myId);
   $('result-titulo').textContent = r.winners?.length
     ? `🏆 Vencedor: ${(r.winners || []).join(', ')}` : 'Fim de partida';
+  const caixa = el.querySelector('.result-caixa');
+  if (caixa) caixa.classList.toggle('vitoria', vitoriaMinha); // só moldura/legibilidade
   if (vitoriaMinha) AudioX.vitoria(); else AudioX.derrota();
   const linhas = (r.board || []).map((b) =>
     `<tr><td>${esc(b.nick)}</td><td>${b.kills}</td><td>${b.deaths}</td><td>${b.dmgDealt}</td><td>${b.dmgTaken}</td><td>${b.healDone}</td></tr>`).join('');
@@ -1599,13 +1686,15 @@ function desenhar(s) {
   for (const f of flutuantes) {
     const [fx, fy] = w2s(f.x, f.y, eu.x, eu.y, W, H);
     const k = 1 - (f.ate - agora) / JANELA_NUM;
-    ctx.font = `800 ${15 * zoom}px sans-serif`;
-    ctx.lineWidth = 3; ctx.strokeStyle = '#000c';
+    ctx.font = `800 ${17 * zoom}px sans-serif`; // legível a 25%+ de zoom
+    ctx.lineWidth = 4; ctx.strokeStyle = '#000';
+    ctx.shadowColor = '#000'; ctx.shadowBlur = 6;
     const txtN = numTexto(f);
     const ny = fy - (84 + k * 26) * zoom; // bem acima do nome (−46) p/ não sobrepor rótulos/barras
     ctx.strokeText(txtN, fx, ny);
     ctx.fillStyle = numCor(f);
     ctx.fillText(txtN, fx, ny);
+    ctx.shadowBlur = 0;
   }
   // respawn / caído
   const mim = s.players?.find((p) => p.id === myId);
@@ -1820,6 +1909,13 @@ function hud(s) {
   // lateral: linhas compactas (nome + mini-barras + elims + selecionar)
   const lat = $('lista-combate');
   const alvoSel = window._alvo || null;
+  // hit-flash DOM: barra de quem perdeu HP desde o último hud pisca (só visual)
+  const flashAgora = new Set();
+  for (const p of (s.players || [])) {
+    const hA = hpFlashDom.get(p.id);
+    if (hA !== undefined && p.hp < hA) flashAgora.add(p.id);
+    hpFlashDom.set(p.id, p.hp);
+  }
   lat.innerHTML = (s.players || []).map((p) => {
     const cls = p.id === myId ? 'eu' : (ehAliado(p) ? 'aliado-team' : 'inimigo');
     const nEf = (p.effects || p.efeitos || []).length;
@@ -1827,7 +1923,7 @@ function hud(s) {
     const sel = alvoSel === p.id ? ' 🎯' : '';
     return `<div class="fileira ${cls}${alvoSel === p.id ? ' sel' : ''}" data-selecionar="${p.id}" role="button" tabindex="0" title="${esc(p.nick)} — clique para selecionar">` +
       `<span class="fnome">${p.id === myId ? '● ' : ''}${esc(p.nick)}${p.alive ? '' : ' 💀'}${sel}</span>` +
-      `<span class="fbar hp"><i style="width:${100 * p.hp / Math.max(1, p.maxHp)}%"></i></span>` +
+      `<span class="fbar hp${flashAgora.has(p.id) ? ' levou-dano' : ''}"><i style="width:${100 * p.hp / Math.max(1, p.maxHp)}%"></i></span>` +
       `<span class="fnum">${p.kills} el.</span>` +
       (estaCaido ? `<span class="fcaido">caído</span>` : '') +
       (nEf ? `<span class="fef">${nEf} fx</span>` : '') +
@@ -1857,8 +1953,8 @@ function hud(s) {
   }).join('');
   if (euP) {
     $('painel-jogador').innerHTML =
-      `<div class="pe-nome">${esc(euP.nick)} <span class="pe-k">· ${euP.kills} el.</span></div>` +
-      `<div class="pe-bar hp"><i style="width:${100 * euP.hp / Math.max(1, euP.maxHp)}%"></i><span>${Math.ceil(euP.hp)}/${euP.maxHp}</span></div>` +
+      `<div class="pe-nome eu">● ${esc(euP.nick)} <span class="pe-k">· ${euP.kills} el.</span></div>` +
+      `<div class="pe-bar hp${flashAgora.has(euP.id) ? ' levou-dano' : ''}"><i style="width:${100 * euP.hp / Math.max(1, euP.maxHp)}%"></i><span>${Math.ceil(euP.hp)}/${euP.maxHp}</span></div>` +
       `<div class="pe-bar en"><i style="width:${100 * euP.energy / Math.max(1, euP.maxEnergy)}%"></i><span>${Math.floor(euP.energy)}/${euP.maxEnergy}</span></div>` +
       (chipEfs(euP) ? `<div class="pe-efs">${chipEfs(euP)}</div>` : '');
   }
@@ -1869,7 +1965,7 @@ function hud(s) {
     pa.classList.remove('oculto');
     pa.innerHTML =
       `<div class="pe-nome ${rel}">${rel === 'inimigo' ? '⚔ ' : rel === 'aliado' ? '⛨ ' : ''}${esc(tAlvo.nick)} <span class="pe-k">· ${rel}</span></div>` +
-      `<div class="pe-bar hp"><i style="width:${100 * tAlvo.hp / Math.max(1, tAlvo.maxHp)}%"></i><span>${Math.ceil(tAlvo.hp)}/${tAlvo.maxHp}</span></div>` +
+      `<div class="pe-bar hp${flashAgora.has(tAlvo.id) ? ' levou-dano' : ''}"><i style="width:${100 * tAlvo.hp / Math.max(1, tAlvo.maxHp)}%"></i><span>${Math.ceil(tAlvo.hp)}/${tAlvo.maxHp}</span></div>` +
       `<div class="pe-bar en"><i style="width:${100 * tAlvo.energy / Math.max(1, tAlvo.maxEnergy)}%"></i><span>${Math.floor(tAlvo.energy)}/${tAlvo.maxEnergy}</span></div>` +
       (chipEfs(tAlvo) ? `<div class="pe-efs">${chipEfs(tAlvo)}</div>` : '') +
       (caidoDe(tAlvo) ? `<div class="pe-efs"><span class="ef debuff">caído — ${tAlvo.id === myId ? '' : (!ehAliado(tAlvo) ? 'F p/ finalizar' : 'use Despertar')}</span></div>` : '');
@@ -1884,13 +1980,16 @@ function hud(s) {
     const e2 = slot === 'E' && e2armado;
     const semRecurso = e2 ? false : (en < sk.custo || cdMs > 0);
     const mirando = mira?.slot === slot ? ' mirando' : '';
+    // resposta imediata: enviada e sem ack/evidência ainda → pulso "aguardando"
+    const esperaAck = pendentes.some((pd) => pd.slot === slot);
     const tecla = slot === 'HEAD' ? '4' : slot === 'CHEST' ? '5' : slot === 'BOOTS' ? '6' : slot;
     const dica = `${titulo} (${tecla}) ${sk.nome} [${sk.en}] · alvo ${sk.alvo} · ${sk.alcance} m · ` +
       (e2 ? `2º uso livre ${(Math.max(0, (eu.eCombo.msLeft || 0)) / 1000).toFixed(0)} s` : `${sk.custo} en · CD ${sk.cd}s`) + ` — ${sk.texto}`;
-    return `<div class="tile${semRecurso ? ' sem-recurso' : ''}${mirando}" data-slot="${slot}" role="button" tabindex="0" aria-label="${esc(dica)}" title="${esc(dica)}">` +
+    return `<div class="tile${semRecurso ? ' sem-recurso' : ''}${mirando}${esperaAck ? ' aguardando' : ''}" data-slot="${slot}" role="button" tabindex="0" aria-label="${esc(dica)}" title="${esc(dica)}">` +
       `<span class="t-tecla">${tecla}</span><span class="t-icone">${icone(skillId)}</span>` +
       (e2 ? `<span class="t-e2">E·2 ${(Math.max(0, (eu.eCombo.msLeft || 0)) / 1000).toFixed(0)}s</span>` : '') +
       `<span class="t-nome">${esc(sk.nome)}</span>` +
+      `<span class="t-custo" title="Custo de energia">⚡${sk.custo}</span>` +
       (cdMs > 0 && !e2 ? `<span class="t-cdvar" style="height:${pct}%"></span><span class="t-cdnum">${(cdMs / 1000).toFixed(cdMs < 10000 ? 1 : 0)}</span>` : '') + `</div>`;
   };
   const aaCd = cd.aa || 0;
@@ -2403,6 +2502,7 @@ function hudTreino() {
     const dica = `${slot} (${tecla}) ${sk.nome} [${sk.en}] · alvo ${sk.alvo} · ${sk.alcance} m · ${sk.custo} en · CD ${sk.cd}s — ${sk.texto}`;
     return `<div class="tile${cdMs > 0 || J.energy < sk.custo ? ' sem-recurso' : ''}${mira?.slot === slot ? ' mirando' : ''}" data-slot="${slot}" role="button" tabindex="0" aria-label="${esc(dica)}" title="${esc(dica)}">` +
       `<span class="t-tecla">${tecla}</span><span class="t-icone">${icone(skillId)}</span><span class="t-nome">${esc(sk.nome)}</span>` +
+      `<span class="t-custo" title="Custo de energia">⚡${sk.custo}</span>` +
       (cdMs > 0 ? `<span class="t-cdvar" style="height:${Math.max(0, Math.min(100, (cdMs / Math.max(1, (sk.cd || 0) * 1000)) * 100))}%"></span><span class="t-cdnum">${(cdMs / 1000).toFixed(1)}</span>` : '') + `</div>`;
   };
   $('barra-skills').innerHTML =
@@ -2576,6 +2676,12 @@ function zerarCuraRedeOuLocal() {
 }
 if ($('btn-treino-zerar-dano')) $('btn-treino-zerar-dano').onclick = zerarDanoRedeOuLocal;
 if ($('btn-treino-zerar-cura')) $('btn-treino-zerar-cura').onclick = zerarCuraRedeOuLocal;
+if ($('btn-treino-toggle')) $('btn-treino-toggle').onclick = () => {
+  AudioX.ui();
+  const fechado = $('painel-treino').classList.toggle('treino-fechado');
+  $('btn-treino-toggle').textContent = fechado ? '+' : '–';
+  $('btn-treino-toggle').setAttribute('aria-expanded', String(!fechado));
+};
 if ($('btn-treino-zerar')) $('btn-treino-zerar').onclick = zerarDanoRedeOuLocal; // compat legado
 $('btn-treino-build').onclick = () => {
   AudioX.ui();

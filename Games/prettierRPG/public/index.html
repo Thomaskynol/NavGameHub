@@ -127,7 +127,8 @@
         <h4>Combatentes</h4>
         <div id="lista-combate"></div>
         <div id="painel-treino" class="oculto">
-          <h4>Treino PvE</h4>
+          <h4>Treino PvE <button id="btn-treino-toggle" class="mini" aria-expanded="true" title="Recolher/expandir painel">–</button></h4>
+          <div id="painel-treino-corpo">
           <div class="treino-linha"><span>Dano total no monstro</span><b id="tr-dano">0</b></div>
           <div class="treino-linha"><span>DPS (últimos 5 s)</span><b id="tr-dps">0,0</b></div>
           <div class="treino-linha"><span>Cura total</span><b id="tr-cura">0</b></div>
@@ -139,6 +140,7 @@
           <div class="linha">
             <button id="btn-treino-build" class="mini">🛠 Build</button>
             <button id="btn-treino-sair" class="mini btn-perigo">Encerrar treino</button>
+          </div>
           </div>
           <p class="nota">Monstro volta em 30 s. Boneco testa cura. Abrir a build pausa o monstro.</p>
         </div>
