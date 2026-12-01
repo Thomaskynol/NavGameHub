@@ -53,6 +53,7 @@ export default function Lobby() {
 
   const missing = Math.max(0, 2 - players.length);
   const notReady = players.filter((p) => !p.ready).length;
+  const readyCount = players.length - notReady;
   const baseBlocked = players.length < 2 || notReady > 0;
   const startBlocked = baseBlocked || hubBlocked;
   const startReason = hubBlocked
@@ -83,7 +84,10 @@ export default function Lobby() {
         <section className="panel">
           <div className="panel-head">
             <span>{view?.roomName ?? session?.roomName ?? 'Sala'}</span>
-            {!connected && <span className="tag tag-danger">Sem conexão</span>}
+            <span className="row" style={{ gap: 'var(--s1)' }}>
+              {isHost && <span className="tag tag-gold">você é o anfitrião</span>}
+              {!connected && <span className="tag tag-danger">Sem conexão</span>}
+            </span>
           </div>
           <div style={{ padding: 'var(--s4)', display: 'flex', flexDirection: 'column', gap: 'var(--s3)' }}>
             <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -112,9 +116,9 @@ export default function Lobby() {
           </div>
         </section>
 
-        <section className="panel">
+        <section className="panel" aria-live="polite">
           <div className="panel-head">
-            <span>Jogadores ({players.length}/4)</span>
+            <span>Jogadores ({players.length}/4{players.length > 0 ? ` · ${readyCount} pronto${readyCount === 1 ? '' : 's'}` : ''})</span>
           </div>
           {players.length === 0 && <p style={{ padding: 'var(--s4)' }} className="muted">Aguardando o estado da sala…</p>}
           {players.map((p) => (

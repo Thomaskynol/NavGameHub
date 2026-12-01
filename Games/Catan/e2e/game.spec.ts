@@ -96,9 +96,9 @@ test.describe.serial('Catan E2E', () => {
       await p[name].getByRole('button', { name: 'Entrar com código' }).click();
       await p[name].locator('#code').fill(roomCode);
       await p[name].getByRole('button', { name: 'Entrar na sala' }).click();
-      await expect(p[name].getByText(`Jogadores (${count}/4)`)).toBeVisible();
+      await expect(p[name].getByText(new RegExp(`Jogadores \\(${count}/4`))).toBeVisible();
     }
-    await expect(p.Ana.getByText('Jogadores (3/4)')).toBeVisible();
+    await expect(p.Ana.getByText(/Jogadores \(3\/4/)).toBeVisible();
 
     // Cores distintas escolhidas pela UI (Bia→azul, Caio→laranja; anfitrião fica vermelho).
     await p.Bia.getByRole('button', { name: 'Cor blue', exact: true }).click();
@@ -190,7 +190,7 @@ test.describe.serial('Catan E2E', () => {
           .toBe(true);
         await page.locator('circle.hit-vertex').nth(idx).click({ force: true });
       }
-      await page.getByRole('button', { name: 'Confirmar jogada' }).click();
+      await page.getByRole('button', { name: /Colocar|Confirmar jogada/ }).click();
       await expect.poll(() => phaseText(p.Ana)).not.toBe(beforeSig);
     }
     await expect.poll(() => phaseText(p.Ana)).toBe('Antes dos dados');
@@ -392,7 +392,7 @@ test.describe.serial('Catan E2E', () => {
           .toBe(true);
         await p.Ana.locator('circle.hit-vertex').nth(0).click({ force: true });
       }
-      await p.Ana.getByRole('button', { name: 'Confirmar jogada' }).click();
+      await p.Ana.getByRole('button', { name: /Construir|Promover|Confirmar jogada/ }).click();
       await expect(p.Ana.locator('.hist-line').filter({ hasText: b.hist })).toBeVisible();
     }
 
@@ -448,17 +448,17 @@ test.describe.serial('Catan E2E', () => {
       // Takeover: PageB assume; PageA recebe "sessão substituída".
       await pB.getByRole('button', { name: 'Recuperar controle' }).click();
       await expect(pB.locator('.code-big')).toHaveText(code);
-      await expect(pB.getByText('Jogadores (1/4)')).toBeVisible();
+      await expect(pB.getByText(/Jogadores \(1\/4/)).toBeVisible();
       await expect(pA.getByRole('dialog', { name: 'Sessão substituída' })).toBeVisible();
 
       // Reload da PageB: resume automático preserva a sessão.
       await pB.reload();
       const conflict2 = pB.getByRole('dialog', { name: 'Sessão ativa em outra aba ou dispositivo' });
-      await expect(conflict2.or(pB.getByText('Jogadores (1/4)'))).toBeVisible();
+      await expect(conflict2.or(pB.getByText(/Jogadores \(1\/4/))).toBeVisible();
       if (await conflict2.isVisible().catch(() => false)) {
         await pB.getByRole('button', { name: 'Recuperar controle' }).click();
       }
-      await expect(pB.getByText('Jogadores (1/4)')).toBeVisible();
+      await expect(pB.getByText(/Jogadores \(1\/4/)).toBeVisible();
       await expect(pB.locator('.code-big')).toHaveText(code);
       expect(pageErrors, `pageerrors no conflito/takeover: ${JSON.stringify(pageErrors)}`).toEqual([]);
     } finally {
@@ -485,7 +485,7 @@ test.describe.serial('Catan E2E', () => {
       await q2.getByRole('button', { name: 'Entrar com código' }).click();
       await q2.locator('#code').fill(code);
       await q2.getByRole('button', { name: 'Entrar na sala' }).click();
-      await expect(q2.getByText('Jogadores (2/4)')).toBeVisible();
+      await expect(q2.getByText(/Jogadores \(2\/4/)).toBeVisible();
 
       // Chat: mensagem enviada numa aba aparece na outra (broadcast de estado).
       await q2.getByLabel('Mensagem da conversa').fill('ola da outra aba');

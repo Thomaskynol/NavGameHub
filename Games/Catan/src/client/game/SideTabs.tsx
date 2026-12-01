@@ -40,7 +40,7 @@ function OfferCard({
   const isMine = offer.fromPlayerId === youId;
   const isForMe = offer.toPlayerId === youId;
   return (
-    <div className="offer-card">
+    <div className={`offer-card${isForMe ? ' offer-incoming' : ''}`}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <b>
           <span className={`pc-${from?.color}`}>{from?.name ?? '?'}</span>
@@ -116,6 +116,7 @@ export default function SideTabs({ view, youId, activeTab, onTab, onRespond, onC
   }, [activeTab, view.chat.length, view.history.length]);
 
   const offerCount = view.offers.length;
+  const incomingCount = view.offers.filter((o) => o.toPlayerId === youId).length;
 
   return (
     <div className="panel-dark area-side" style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
@@ -126,8 +127,9 @@ export default function SideTabs({ view, youId, activeTab, onTab, onRespond, onC
         <button type="button" role="tab" aria-selected={activeTab === 'chat'} className="side-tab" onClick={() => onTab('chat')}>
           Conversa
         </button>
-        <button type="button" role="tab" aria-selected={activeTab === 'offers'} className="side-tab" onClick={() => onTab('offers')}>
+        <button type="button" role="tab" aria-selected={activeTab === 'offers'} className="side-tab" onClick={() => onTab('offers')} aria-label={incomingCount > 0 ? `Ofertas, ${incomingCount} para você` : 'Ofertas'}>
           Ofertas{offerCount > 0 ? ` (${offerCount})` : ''}
+          {incomingCount > 0 && <span className="offer-dot" aria-hidden="true" />}
         </button>
       </div>
 

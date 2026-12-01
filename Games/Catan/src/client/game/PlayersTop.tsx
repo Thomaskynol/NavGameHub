@@ -28,12 +28,15 @@ export default function PlayersTop({ view, youId }: { view: GameView; youId: Pla
         const isYou = p.id === youId;
         const realScore = isYou ? view.you.victoryPoints : p.publicVictoryPoints;
         return (
-          <div key={p.id} className={`pcard${active ? ' active-turn' : ''}${p.connected ? '' : ' dot-off'}`} role="listitem">
+          <div key={p.id} className={`pcard${active ? ' active-turn' : ''}${p.connected ? '' : ' dot-off'}`} role="listitem" aria-current={active ? 'true' : undefined}>
             <span className={`pc-dot bg-${p.color}`} />
             <div>
-              <div className="pname">
-                {p.name}
-                {isYou && <span className="small muted"> (você)</span>}
+              <div className="row" style={{ gap: 0, flexWrap: 'nowrap' }}>
+                <div className="pname">
+                  {p.name}
+                  {isYou && <span className="small muted"> (você)</span>}
+                </div>
+                {active && <span className="tag tag-vez">vez</span>}
               </div>
               <div className="pstats">
                 <span title="Recursos na mão" aria-label={`${p.resourcesCount} recursos`}>

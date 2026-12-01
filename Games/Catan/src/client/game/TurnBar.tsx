@@ -33,6 +33,8 @@ interface TurnBarProps {
   playableDevs: { kind: DevCardKind; n: number }[];
   onPlayDev(kind: DevCardKind): void;
   busy: boolean;
+  /** Maior seq de rolagem no histórico: re-dispara a animação dos dados. */
+  rollSeq: number;
 }
 
 function ActionButton({
@@ -88,8 +90,10 @@ export default function TurnBar({
   playableDevs,
   onPlayDev,
   busy,
+  rollSeq,
 }: TurnBarProps) {
   const isYourTurn = view.activePlayerId === youId;
+  const setupMine = view.setupCurrentPlayerId === youId;
   const res = view.you.resources;
   const phase = view.phase;
   const me = view.players.find((p) => p.id === youId);
@@ -113,10 +117,22 @@ export default function TurnBar({
 
   const freeRoadsLeft = view.pending?.type === 'road_building' ? view.pending.roadsLeft ?? 0 : 0;
 
+  // A barra nunca fica vazia: fora da sua ação mostra o estado de espera
+  // (antes parecia quebrada quando os botões sumiam).
+  const showPreRoll = phase === 'pre_roll' && isYourTurn;
+  const showActions = (phase === 'action' || phase === 'pre_roll') && isYourTurn;
+  const showFreeRoads = phase === 'dev_road_building' && isYourTurn;
+  const showEndTurn = (phase === 'action' || phase === 'pre_roll') && isYourTurn;
+  const hasActions = showPreRoll || showActions || showFreeRoads || showEndTurn;
+
   return (
     <div className="area-turn">
       <div className="turn-bar">
-        <div className="dice-pair" aria-label={view.dice ? `Dados: ${view.dice.d1} e ${view.dice.d2}` : 'Dados ainda não rolados'}>
+        <div
+          key={`roll-${rollSeq}`}
+          className={`dice-pair${rollSeq > 0 ? ' dice-rolled' : ''}`}
+          aria-label={view.dice ? `Dados: ${view.dice.d1} e ${view.dice.d2}` : 'Dados ainda não rolados'}
+        >
           <span className="die">{view.dice ? view.dice.d1 : '?'}</span>
           <span className="die">{view.dice ? view.dice.d2 : '?'}</span>
           {view.dice && (
@@ -132,8 +148,13 @@ export default function TurnBar({
         </div>
 
         <div className="turn-actions">
+          {!hasActions && (
+            <span className="turn-idle" role="status">
+              {setupMine || isYourTurn ? 'Posicione no tabuleiro acima.' : `Aguarde — vez de ${view.players.find((p) => p.id === (view.activePlayerId ?? view.setupCurrentPlayerId))?.name ?? 'outro jogador'}.`}
+            </span>
+          )}
           {phase === 'pre_roll' && isYourTurn && (
-            <ActionButton id="btn-roll" label="Rolar dados" icon={<DiceIcon />} primary onClick={onRoll} disabled={busy} />
+            <ActionButton id="btn-roll" label={busy ? 'Rolando…' : 'Rolar dados'} icon={<DiceIcon />} primary onClick={onRoll} disabled={busy} />
           )}
 
           {(phase === 'action' || phase === 'pre_roll') && isYourTurn && (

@@ -1,7 +1,7 @@
 // Áudio procedural via Web Audio API — sem arquivos.
 // Criado somente após primeiro gesto do usuário (política de autoplay).
 
-export type SfxName = 'dice' | 'thunk' | 'coins' | 'fanfare' | 'error' | 'chat' | 'place' | 'select';
+export type SfxName = 'dice' | 'thunk' | 'coins' | 'fanfare' | 'error' | 'chat' | 'place' | 'select' | 'trade' | 'deny' | 'dev';
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
@@ -128,6 +128,23 @@ export function playSfx(name: SfxName): void {
     }
     case 'select': {
       tone(ac, t, 520, 0.07, 'sine', 0.08);
+      break;
+    }
+    // Troca entre jogadores: convite/aceite (quente, curta — distinta do `coins` do banco).
+    case 'trade': {
+      tone(ac, t, 659, 0.12, 'sine', 0.12);
+      tone(ac, t + 0.09, 880, 0.16, 'sine', 0.12);
+      break;
+    }
+    // Recusa/cancelamento: descendente suave, sem alarme.
+    case 'deny': {
+      tone(ac, t, 330, 0.12, 'triangle', 0.08);
+      tone(ac, t + 0.1, 220, 0.16, 'triangle', 0.07);
+      break;
+    }
+    // Carta de desenvolvimento comprada: brilho rápido ascendente.
+    case 'dev': {
+      [523, 659, 784].forEach((f, i) => tone(ac, t + i * 0.05, f, 0.1, 'sine', 0.09));
       break;
     }
   }

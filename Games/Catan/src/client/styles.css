@@ -727,6 +727,42 @@ details.adv summary { cursor: pointer; font-weight: 600; color: var(--ink-2); }
 .slider-row { display: flex; align-items: center; gap: var(--s3); }
 .slider-row input[type='range'] { flex: 1; accent-color: var(--gold); }
 
+/* ---------- game-feel (polish: só percepção, sem mudar layout/fluxo) ---------- */
+
+/* Rolagem dos dados: salto curto a cada nova rolagem (key=rollSeq re-dispara). */
+.dice-pair.dice-rolled .die { animation: dice-pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1); }
+.dice-pair.dice-rolled .die:nth-child(2) { animation-delay: 0.07s; }
+@keyframes dice-pop {
+  0% { transform: scale(0.6) rotate(-14deg); }
+  60% { transform: scale(1.12) rotate(5deg); }
+  100% { transform: none; }
+}
+
+/* Barra de turno nunca vazia: estado de espera. */
+.turn-idle { color: #cbb89a; font-size: 0.85rem; font-style: italic; padding: 0 var(--s2); }
+
+/* Jogador da vez: etiqueta além do brilho. */
+.tag-vez { background: var(--gold); color: #33230a; border: 1px solid #9a7220; margin-left: 6px; }
+
+/* Oferta para você: destaque pulsante + ponto na aba. */
+.offer-card.offer-incoming { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold-soft), var(--shadow-1); animation: offer-pulse 1.8s ease-in-out infinite; }
+@keyframes offer-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px var(--gold-soft), var(--shadow-1); }
+  50% { box-shadow: 0 0 0 4px rgba(201, 150, 44, 0.5), var(--shadow-1); }
+}
+.side-tab { position: relative; }
+.offer-dot {
+  position: absolute; top: 8px; right: 12px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--gold-2); box-shadow: 0 0 6px var(--gold-2);
+  animation: offer-pulse 1.8s ease-in-out infinite;
+}
+
+/* Aviso de game-feel (troca/dev): mesma base do confirm, tom de destaque. */
+.notice-float { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold-soft), var(--shadow-2); }
+
+/* Placar final: colocação. */
+.rank { font-family: var(--font-display); font-weight: 800; color: var(--ink-2); min-width: 2em; }
+
 /* motion off */
 .mobile-only { display: none !important; }
 @media (max-width: 1199px) {

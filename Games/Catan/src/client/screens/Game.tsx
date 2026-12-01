@@ -4,6 +4,7 @@ import type { DevCardKind, HexId, PlayerId, ResourceKind, EdgeId, VertexId } fro
 import type { GameCommand, GameView, OfferView } from '../../shared/protocol';
 import { useApp } from '../appContext';
 import { playSfx } from '../audio';
+import { confirmLabelFor, devBuyNotice, incomingOffers, lastTradeKind, offerGoneInvolvingMe, tradeEndNotice } from '../game/feed';
 import Board, { type BoardMode, type BoardPick } from '../board/Board';
 import { getGeometry, legalBuildTargets, legalKnightHexes, legalRobberHexes, robberVictims } from '../board/legalClient';
 import type { LegalTargets } from '../board/legalClient';
@@ -162,6 +163,11 @@ export default function Game({ mock = false }: { mock?: boolean }) {
   const [offerPreset, setOfferPreset] = useState<{ toPlayerId: PlayerId; give: Partial<Record<ResourceKind, number>>; want: Partial<Record<ResourceKind, number>> } | undefined>();
   const [counterOfferId, setCounterOfferId] = useState<string | null>(null);
   const [reward, setReward] = useState<{ seq: number; gains: { resource: string; count: number }[] } | null>(null);
+  // Aviso genérico de game-feel (troca/dev): só percepção, some sozinho, nunca trava input.
+  const [notice, setNotice] = useState<{ key: number; text: string } | null>(null);
+  const feedRef = useRef<{ offers: OfferView[]; devIds: Set<string>; tradeSeq: number } | null>(null);
+  // Guarda anti-duplo-envio: cliques repetidos antes do re-render não disparam 2x.
+  const inflightRef = useRef(false);
   const prodSeenRef = useRef<{ roll: number; res: Record<ResourceKind, number> } | null>(null);
 
   // Saída do modo cavaleiro via Esc: fecha o picker de vítima primeiro,
@@ -215,6 +221,8 @@ export default function Game({ mock = false }: { mock?: boolean }) {
 
   const send = useCallback(
     async (payload: GameCommand, sfxName?: Parameters<typeof playSfx>[0], tutorialAction?: string) => {
+      if (inflightRef.current) return false;
+      inflightRef.current = true;
       setBusy(true);
       try {
         const ok = mock && app.sendMockGame ? await app.sendMockGame(payload) : await app.sendGame(payload);
@@ -226,6 +234,7 @@ export default function Game({ mock = false }: { mock?: boolean }) {
         }
         return ok;
       } finally {
+        inflightRef.current = false;
         setBusy(false);
       }
     },
@@ -371,10 +380,10 @@ export default function Game({ mock = false }: { mock?: boolean }) {
 
   // ----- ofertas -----
   const respondOffer = (offerId: string, response: 'accept' | 'reject') => {
-    void send({ type: 'respond_trade', offerId, response }, response === 'accept' ? 'coins' : undefined);
+    void send({ type: 'respond_trade', offerId, response }, response === 'accept' ? 'trade' : 'deny');
   };
   const cancelOffer = (offerId: string) => {
-    void send({ type: 'cancel_trade', offerId });
+    void send({ type: 'cancel_trade', offerId }, 'deny');
   };
   // Contra-oferta do destinatário: modal pré-preenchido invertido; o confirm
   // envia `counter_offer {offerId,give,want}` em vez de `propose_trade`.
@@ -413,6 +422,53 @@ export default function Game({ mock = false }: { mock?: boolean }) {
     const t = setTimeout(() => setReward(null), 3000);
     return () => clearTimeout(t);
   }, [reward]);
+
+  // ----- avisos de game-feel: trocas e compra de dev (diff de ofertas/mão + kind do histórico) -----
+  // Sem mudança de contrato: lê só view.offers, view.you.devCards e history.{seq,kind}.
+  useEffect(() => {
+    const prev = feedRef.current;
+    if (!prev) {
+      const last = lastTradeKind(view.history);
+      feedRef.current = {
+        offers: view.offers,
+        devIds: new Set(view.you.devCards.map((c) => c.id)),
+        tradeSeq: last?.seq ?? 0,
+      };
+      return; // baseline ao abrir a sala: não toasta o estado atual
+    }
+    const buy = devBuyNotice(prev.devIds, view.you.devCards);
+    if (buy) {
+      setNotice({ key: Date.now(), text: buy.text });
+      playSfx('dev');
+    }
+    if (offerGoneInvolvingMe(prev.offers, view.offers, youId)) {
+      const last = view.history
+        .filter((h) => h.seq > prev.tradeSeq && (h.kind === 'trade_accepted' || h.kind === 'trade_rejected' || h.kind === 'trade_cancelled'))
+        .reduce<null | (typeof view.history)[number]>((best, h) => (!best || h.seq > best.seq ? h : best), null);
+      const n = tradeEndNotice(last?.kind ?? null);
+      if (last && n) {
+        prev.tradeSeq = last.seq;
+        setNotice({ key: last.seq, text: n.text });
+        if (n.sfx) playSfx(n.sfx);
+      }
+    }
+    const incoming = incomingOffers(prev.offers, view.offers, youId);
+    if (incoming.length > 0) {
+      const from = view.players.find((p) => p.id === incoming[0].fromPlayerId)?.name ?? 'Um jogador';
+      setNotice({ key: Date.now(), text: `${from} propôs uma troca para você — abra Ofertas.` });
+      playSfx('trade');
+      setTab('offers');
+    }
+    prev.offers = view.offers;
+    prev.devIds = new Set(view.you.devCards.map((c) => c.id));
+  }, [view, youId]);
+
+  // Auto-dismiss ~3.5s (só visual; nunca trava input).
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 3500);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   // descarte obrigatório
   const discardPending = view.pending?.type === 'discard' && view.pending.yourAction;
@@ -489,13 +545,24 @@ export default function Game({ mock = false }: { mock?: boolean }) {
           </div>
         )}
 
+        {notice && !confirmAlive && (
+          <div className="confirm-float notice-float" role="status" style={{ pointerEvents: 'none' }}>
+            <span style={{ fontWeight: 700 }}>{notice.text}</span>
+          </div>
+        )}
+
         {confirmAlive && (
           <div className="confirm-float" role="region" aria-label="Confirmação da jogada">
             <span style={{ fontWeight: 700 }}>
               {boardMode.label || 'Confirmar posição'}
             </span>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void confirmSelection()}>
-              Confirmar jogada
+            <button type="button" className="btn btn-primary" disabled={busy} aria-busy={busy} onClick={() => void confirmSelection()}>
+              {busy ? 'Enviando…' : confirmLabelFor({
+                phase: view.phase,
+                setupTurn: view.setupCurrentPlayerId === youId,
+                buildMode,
+                ownFreeRoad: isOwnFreeRoadPhase(view, youId),
+              })}
             </button>
             <button type="button" className="btn btn-ghost" style={{ color: 'var(--ink)', borderColor: 'var(--parchment-shadow)' }} onClick={cancelSelection}>
               Cancelar
@@ -530,9 +597,10 @@ export default function Game({ mock = false }: { mock?: boolean }) {
         view={view}
         youId={youId}
         busy={busy}
+        rollSeq={Math.max(latestKindSeq(view.history, 'dice'), 0)}
         onRoll={() => void send({ type: 'roll_dice' }, 'dice', 'roll')}
         onBuild={startBuild}
-        onBuyDev={() => void send({ type: 'buy_dev_card' }, 'coins', 'dev')}
+        onBuyDev={() => void send({ type: 'buy_dev_card' }, undefined, 'dev')}
         onBankTrade={() => setModal('bank')}
         onOfferTrade={() => {
           setOfferPreset(undefined);
@@ -567,8 +635,8 @@ export default function Game({ mock = false }: { mock?: boolean }) {
           onConfirm={(toPlayerId, give, want) => {
             const target = counterOfferId;
             closeOfferModal();
-            if (target) void send({ type: 'counter_offer', offerId: target, give, want }, 'coins');
-            else void send({ type: 'propose_trade', toPlayerId, give, want });
+            if (target) void send({ type: 'counter_offer', offerId: target, give, want }, 'trade');
+            else void send({ type: 'propose_trade', toPlayerId, give, want }, 'trade');
           }}
         />
       )}

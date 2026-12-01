@@ -255,7 +255,7 @@ test.describe.serial('L3 dev cards no navegador', () => {
     await pBia.getByRole('button', { name: 'Entrar com código' }).click();
     await pBia.locator('#code').fill(roomCode);
     await pBia.getByRole('button', { name: 'Entrar na sala' }).click();
-    await expect(pBia.getByText('Jogadores (2/4)')).toBeVisible();
+    await expect(pBia.getByText(/Jogadores \(2\/4/)).toBeVisible();
     await pBia.getByRole('button', { name: 'Cor blue', exact: true }).click();
     await pBia.getByRole('button', { name: 'Estou pronto' }).click();
     await pAna.getByRole('button', { name: 'Estou pronto' }).click();
@@ -289,7 +289,7 @@ test.describe.serial('L3 dev cards no navegador', () => {
           .toBe(true);
         await page.locator('circle.hit-vertex').nth(idx).click({ force: true });
       }
-      await page.getByRole('button', { name: 'Confirmar jogada' }).click();
+      await page.getByRole('button', { name: /Colocar|Confirmar jogada/ }).click();
       await expect.poll(() => phaseText(pAna)).not.toBe(beforeSig);
     }
     await expect.poll(() => phaseText(pAna)).toBe(PRE_ROLL);

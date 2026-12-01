@@ -1,6 +1,7 @@
 // Tela de vitória: confete suaves, placar final, retorno à home.
 import { useMemo } from 'react';
 import type { GameView } from '../../shared/protocol';
+import { rankLabel } from './feed';
 
 const CONFETTI_COLORS = ['#c9962c', '#b33a2e', '#2f6ea8', '#3e8e5a', '#d97b28', '#f0e8d5'];
 
@@ -65,19 +66,21 @@ export default function ResultScreen({
     <div className="result-root">
       <div className="panel result-card">
         <Confetti />
-        <h1>{youWon ? 'Vitória!' : `${winner?.name ?? 'Alguém'} venceu`}</h1>
+        <h1>{youWon ? '🏆 Vitória!' : `${winner?.name ?? 'Alguém'} venceu`}</h1>
         <p className="muted" style={{ marginTop: 0 }}>
           {youWon
             ? 'Você chegou a 10 pontos. A ilha é sua!'
             : 'A partida terminou. Nova partida, nova ilha.'}
         </p>
         <div className="result-scores">
-          {sorted.map((p) => {
+          {sorted.map((p, i) => {
             const score = p.id === youId ? view.you.victoryPoints : p.publicVictoryPoints;
             return (
               <div key={p.id} className={`result-row${p.id === view.winnerId ? ' win' : ''}`}>
+                <b className="rank" aria-label={`${rankLabel(i)} lugar`}>{rankLabel(i)}</b>
                 <span className={`pc-dot bg-${p.color}`} />
                 <b className="grow">{p.name}{p.id === youId ? ' (você)' : ''}</b>
+                {p.id === view.winnerId && <span className="tag tag-gold">vencedor</span>}
                 {p.hasLargestRoad && <span className="tag tag-gold">Maior Estrada</span>}
                 {p.hasLargestArmy && <span className="tag tag-gold">Maior Exército</span>}
                 <span style={{ fontFamily: 'var(--font-display)', fontSize: '1.3rem', fontWeight: 800 }}>{score}</span>

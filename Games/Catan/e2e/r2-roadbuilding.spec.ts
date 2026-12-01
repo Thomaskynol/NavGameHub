@@ -125,7 +125,7 @@ test.describe.serial('R2 Construcao de Estradas no navegador', () => {
     await pBia.getByRole('button', { name: 'Entrar com código' }).click();
     await pBia.locator('#code').fill(roomCode);
     await pBia.getByRole('button', { name: 'Entrar na sala' }).click();
-    await expect(pBia.getByText('Jogadores (2/4)')).toBeVisible();
+    await expect(pBia.getByText(/Jogadores \(2\/4/)).toBeVisible();
     await pBia.getByRole('button', { name: 'Cor blue', exact: true }).click();
     await expect(pBia.getByRole('button', { name: 'Cor blue', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
@@ -163,7 +163,7 @@ test.describe.serial('R2 Construcao de Estradas no navegador', () => {
           .toBe(true);
         await page.locator('circle.hit-vertex').nth(idx).click({ force: true });
       }
-      await page.getByRole('button', { name: 'Confirmar jogada' }).click();
+      await page.getByRole('button', { name: /Colocar|Confirmar jogada/ }).click();
       await expect.poll(() => phaseText(pAna)).not.toBe(beforeSig);
     }
     await expect.poll(() => phaseText(pAna)).toBe(PRE_ROLL);
@@ -312,8 +312,8 @@ test.describe.serial('R2 Construcao de Estradas no navegador', () => {
     // PROVA-1 da correção: a aresta clica e abre confirmação SEM modo local
     // (o send zerou o buildMode; só a fase da view sustenta o boardMode edge).
     await pAna.locator('line.hit-edge').nth(0).click({ force: true });
-    await expect(pAna.getByRole('button', { name: 'Confirmar jogada' })).toBeVisible();
-    await pAna.getByRole('button', { name: 'Confirmar jogada' }).click();
+    await expect(pAna.getByRole('button', { name: /Construir|Confirmar jogada/ })).toBeVisible();
+    await pAna.getByRole('button', { name: /Construir|Confirmar jogada/ }).click();
 
     await expect(pAna.locator('.turn-hint').filter({ hasText: 'Restam 1' }).first()).toBeVisible();
     const view1 = await getView(pAna);
