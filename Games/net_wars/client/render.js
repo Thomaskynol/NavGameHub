@@ -261,6 +261,9 @@ export function createRenderer(getSettings) {
     booms.push({ grp, ball, ringM, t: 99 });
   }
   let boomIdx = 0;
+  // POLISH: shake leve p/ explosões — decai rápido, some com reduceFx.
+  let shakeAmp = 0;
+  function addShake(a) { if (getSettings().reduceFx) return; shakeAmp = Math.min(1, shakeAmp + a); }
   function explode(x, y, z, big = 1, color = 0xffaa33) {
     if (getSettings().reduceFx && big < 1) return;
     const b = booms[boomIdx++ % booms.length];
@@ -268,6 +271,11 @@ export function createRenderer(getSettings) {
     b.grp.visible = true;
     b.t = 0; b.big = big;
     b.ball.material.color.setHex(color);
+    // POLISH: explosão grande perto da câmera dá um solavanco leve (cai c/ distância).
+    if (big >= 1 && !getSettings().reduceFx) {
+      const d = camera.position.distanceTo(b.grp.position);
+      addShake(Math.max(0, 0.9 - d / 220) * 0.5 * big);
+    }
   }
 
   const camPos = new THREE.Vector3(0, 8, 30);
@@ -309,6 +317,7 @@ export function createRenderer(getSettings) {
       return { x: shipUpV.x, y: shipUpV.y, z: shipUpV.z };
     },
     explode,
+    addShake, // POLISH: solavanco manual (abate/morte própria) — respeita reduceFx.
     flashShip(id) {
       const e = ships.get(id);
       if (e) e.mesh.userData.hitT = performance.now() / 1000;
@@ -379,22 +388,27 @@ export function createRenderer(getSettings) {
       const tpMode = (getSettings().camMode || 'fp') === 'tp';
       for (const s of snap.ships || []) {
         seen.add(s.id);
+        // POLISH: cor do nome segue a equipe no teams (inimigo×aliado à distância).
+        const labelColor = s.id === myId ? '#8fe3ff'
+          : (snap.mode === 'teams' && s.team === 'red') ? '#ff8ba0'
+          : (snap.mode === 'teams' && s.team === 'blue') ? '#8fe3ff'
+          : s.bot ? '#ff9a9a' : '#ffffff';
         let e = ships.get(s.id);
         if (!e) {
           const mesh = shipMesh(s.color);
           const tag = (s.name || '?') + (s.bot ? ' [BOT]' : '');
-          const label = makeLabel(tag, s.id === myId ? '#8fe3ff' : s.bot ? '#ff9a9a' : '#ffffff');
+          const label = makeLabel(tag, labelColor);
           mesh.add(label);
           scene.add(mesh);
-          e = { mesh, label, lastName: tag };
+          e = { mesh, label, lastName: tag + '|' + labelColor };
           ships.set(s.id, e);
         }
-        if (e.lastName !== (s.name + (s.bot ? 'b' : ''))) {
+        if (e.lastName !== ((s.name || '?') + (s.bot ? 'b' : '') + '|' + labelColor)) {
           e.mesh.remove(e.label);
           const tag = (s.name || '?') + (s.bot ? ' [BOT]' : '');
-          e.label = makeLabel(tag, s.id === myId ? '#8fe3ff' : s.bot ? '#ff9a9a' : '#ffffff');
+          e.label = makeLabel(tag, labelColor);
           e.mesh.add(e.label);
-          e.lastName = s.name + (s.bot ? 'b' : '');
+          e.lastName = (s.name || '?') + (s.bot ? 'b' : '') + '|' + labelColor;
         }
         const mesh = e.mesh;
         const dead = s.alive === false || s.waiting;
@@ -423,11 +437,15 @@ export function createRenderer(getSettings) {
         u.fL.scale.set(1, fs, 1); u.fR.scale.set(1, fs, 1);
         u.flameMat.color.setHex(boosting ? 0xffcc44 : 0x66d9ff);
         const shieldOn = (s.shield || 0) > 0 || (t - u.hitT < 0.6);
-        u.shield.material.opacity += ((shieldOn ? 0.35 : 0) - u.shield.material.opacity) * Math.min(1, dt * 10);
+        // POLISH: acerto pisca a bolha mais forte que o escudo passivo (feedback de hit).
+        const justHit = (t - u.hitT < 0.6);
+        u.shield.material.opacity += ((shieldOn ? (justHit ? 0.5 : 0.3) : 0) - u.shield.material.opacity) * Math.min(1, dt * 10);
         // anel de equipe
         if (s.team === 'red' || s.team === 'blue') {
           u.teamRing.visible = true;
           u.teamRing.material.color.setHex(s.team === 'red' ? 0xff4d6d : 0x44ccff);
+          // POLISH: anel de equipe pulsa p/ achar aliado/inimigo de longe.
+          u.teamRing.material.opacity = 0.65 + Math.sin(t * 4) * 0.2;
         } else u.teamRing.visible = false;
         if (s.id === myId) { me = s; ownMesh = mesh; }
         // FP cockpit: esconde a nave própria (não bloqueia a visão interna)
@@ -581,6 +599,13 @@ export function createRenderer(getSettings) {
         camera.lookAt(0, 0, 0);
         camPos.copy(camera.position);
       }
+
+      // POLISH: shake leve pós-câmera (só desloca o olho, sem mexer na lógica FP/TP).
+      if (shakeAmp > 0.003 && !reduceFx) {
+        shakeAmp *= Math.exp(-6 * dt);
+        camera.position.x += (Math.random() - 0.5) * shakeAmp * 1.2;
+        camera.position.y += (Math.random() - 0.5) * shakeAmp * 1.2;
+      } else shakeAmp = 0;
 
       renderer.render(scene, camera);
     },

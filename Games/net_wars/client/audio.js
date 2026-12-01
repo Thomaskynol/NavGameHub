@@ -7,6 +7,8 @@ export function createAudio(getSettings) {
   let engine = null; // { osc, osc2, noise, gain, filter }
   let lastLaser = 0;
   let lastNoise = 0;
+  let lastHurt = 0; // POLISH: gate de dano (tick 10Hz não vira metralhadora).
+  let lastShieldSnd = 0; // POLISH: gate do chiado de escudo (snapshot 10Hz + HUD 60fps).
 
   function ensure() {
     if (ctx) return true;
@@ -125,8 +127,20 @@ export function createAudio(getSettings) {
     lockOn() { tone({ f0: 1200, type: 'sine', dur: 0.08, vol: 0.2 }); tone({ f0: 1600, type: 'sine', dur: 0.1, vol: 0.2, delay: 0.09 }); },
     lockAlert() { tone({ f0: 500, f1: 900, type: 'sawtooth', dur: 0.18, vol: 0.22 }); },
     hit() { tone({ f0: 1500, f1: 900, type: 'triangle', dur: 0.07, vol: 0.26 }); },
-    hurt() { tone({ f0: 300, f1: 120, type: 'sawtooth', dur: 0.2, vol: 0.25 }); },
-    shieldHit() { tone({ f0: 700, f1: 1400, type: 'sine', dur: 0.18, vol: 0.2 }); tone({ f0: 350, f1: 700, type: 'triangle', dur: 0.15, vol: 0.12 }); },
+    hurt() {
+      // POLISH: gemido de dano com gate 500ms (morte + tick de dano não dobram).
+      const t = performance.now();
+      if (t - lastHurt < 500) return;
+      lastHurt = t;
+      tone({ f0: 300, f1: 120, type: 'sawtooth', dur: 0.2, vol: 0.25 });
+    },
+    shieldHit() {
+      // POLISH: chiado de escudo com gate 250ms (só escudo absorveu = sem vinheta nova).
+      const t = performance.now();
+      if (t - lastShieldSnd < 250) return;
+      lastShieldSnd = t;
+      tone({ f0: 700, f1: 1400, type: 'sine', dur: 0.18, vol: 0.2 }); tone({ f0: 350, f1: 700, type: 'triangle', dur: 0.15, vol: 0.12 });
+    },
     collide() {
       const t = performance.now();
       if (t - lastNoise < 250) return;

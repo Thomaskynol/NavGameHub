@@ -13,6 +13,7 @@ export function createHud(audio) {
   const $ = (id) => document.getElementById(id);
   const el = {
     hpNum: $('hp-num'), hpFill: $('hp-fill'), shFill: $('sh-fill'), shRow: $('shield-row'),
+    panel: $('top-left'), // POLISH: borda pulsante em casco crítico (CSS .critical).
     timer: $('match-timer'), mode: $('match-mode'), wave: $('wave-info'),
     meKda: $('me-kda'), bonus: $('bonus-box'), bonusT: $('bonus-t'),
     roster: $('roster'), teams: $('team-score'),
@@ -40,7 +41,9 @@ export function createHud(audio) {
     setTimeout(() => { d.classList.add('fade'); setTimeout(() => d.remove(), 400); }, 2000);
   }
 
-  function hitmarker() {
+  function hitmarker(kind) {
+    // POLISH: 'kill' usa variante vermelha maior (confirmação de abate ≠ acerto).
+    el.hitmark.classList.toggle('kill', kind === 'kill');
     el.hitmark.classList.remove('show');
     void el.hitmark.offsetWidth;
     el.hitmark.classList.add('show');
@@ -119,8 +122,9 @@ export function createHud(audio) {
 
   return {
     toast, hitmarker, damageFlash,
-    onKill(a, b, names) {
-      if (a && names) toast(`☠ ${names[a] || '?'} ▸ ${names[b] || '?'}`, 'kill');
+    onKill(a, b, names, myId) {
+      // POLISH: meu abate ganha destaque "VOCÊ ▸ vítima" (legibilidade do feito).
+      if (a && names) toast(a === myId ? `☠ VOCÊ ▸ ${names[b] || '?'}` : `☠ ${names[a] || '?'} ▸ ${names[b] || '?'}`, 'kill');
     },
     onDeath() { damageFlash(); },
     onPickup(kind, mine, name) {
@@ -142,9 +146,13 @@ export function createHud(audio) {
     update(snap, myId, extra = {}) {
       const me = (snap.ships || []).find((s) => s.id === myId);
       const hp = me ? Math.max(0, me.hp ?? 100) : 0;
-      if (me && (hp < lastHp || (me.shield ?? 0) < lastShield)) damageFlash();
+      // POLISH: som de dano no casco vs. chiado no escudo (escudo só = sem vinheta nova).
+      if (me && hp < lastHp) { damageFlash(); audio.hurt(); }
+      else if (me && (me.shield ?? 0) < lastShield) audio.shieldHit();
       lastHp = hp; lastShield = me?.shield ?? 0;
       el.hpNum.textContent = me ? (me.alive === false ? (me.waiting ? 'AGUARDE' : 'DESTRUÍDO') : hp) : '--';
+      // POLISH: painel pulsa em vermelho com casco crítico (≤25) — CSS .critical.
+      el.panel.classList.toggle('critical', !!me && me.alive !== false && hp <= 25);
       el.hpFill.style.width = `${hp}%`;
       el.hpFill.style.background = hp > 50 ? 'linear-gradient(90deg,#2be36b,#7dffb0)' : hp > 25 ? 'linear-gradient(90deg,#e6a92b,#ffdd7d)' : 'linear-gradient(90deg,#e63a3a,#ff8d8d)';
       const sh = me?.shield ?? 0;
@@ -221,11 +229,13 @@ export function createHud(audio) {
       el.weaponName.textContent = weapon === 2 ? 'MÍSSIL' : 'LASER';
       el.weaponName.classList.toggle('missel', weapon === 2);
       const mslCd = me?.missileCdS ?? extra.missileCd ?? 0;
-      el.missileState.textContent = mslCd > 0 ? 'RECARREGANDO' : 'PRONTO [E]';
+      // POLISH: cooldown do míssil mostra segundos (legível sem adivinhar a barra).
+      el.missileState.textContent = mslCd > 0 ? `RECARREGANDO ${mslCd.toFixed(1)}s` : 'PRONTO [E]';
       el.missileState.classList.toggle('ready', mslCd <= 0);
       el.missileCd.style.width = `${mslCd > 0 ? (1 - mslCd / MISSILE_COOLDOWN_S) * 100 : 100}%`;
       const lock = extra.lock || 'none';
-      el.lock.textContent = lock === 'on' ? '◉ LOCK' : '○ sem alvo';
+      // POLISH: lock diz o que fazer (disparar com E) — pulso em CSS.
+      el.lock.textContent = lock === 'on' ? '◉ LOCK — míssil [E]' : '○ sem alvo';
       el.lock.classList.toggle('on', lock === 'on');
       const boost = me ? (me.boost ?? BOOST_MAX) / BOOST_MAX : 1;
       el.boostFill.style.width = `${Math.round(boost * 100)}%`;
@@ -262,9 +272,11 @@ export function createHud(audio) {
       const sc = playersOf(snap.scores);
       const rows = Object.entries(sc)
         .map(([id, e]) => ({ id, name: e.name || '?', kills: e.kills || 0, deaths: e.deaths || 0, team: e.team }))
-        .sort((a, b) => b.kills - a.kills);
+        .sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
+      // POLISH: placar (hold Tab) usa a cor da equipe — mesma legenda do HUD.
+      const tag = (t) => t === 'red' ? '<span class="t-red">■ RED</span> ' : t === 'blue' ? '<span class="t-blue">■ BLUE</span> ' : '';
       el.scoreRows.innerHTML = rows.map((r, i) =>
-        `<div class="srow${r.id === myId ? ' me' : ''}"><span>${i + 1}. ${r.team ? `[${r.team.toUpperCase()}] ` : ''}${escapeHtml(r.name)}${r.id === snap.hostId ? ' ♛' : ''}</span><span>${r.kills} abates · ${r.deaths} mortes</span></div>`
+        `<div class="srow${r.id === myId ? ' me' : ''}"><span>${i + 1}. ${tag(r.team)}${escapeHtml(r.name)}${r.id === snap.hostId ? ' ♛' : ''}</span><span>${r.kills} abates · ${r.deaths} mortes</span></div>`
       ).join('') || '—';
     },
   };

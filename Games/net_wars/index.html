@@ -208,6 +208,29 @@
   #hub-note { display: none; font-size: 12px; color: var(--violet); margin-bottom: 10px; }
 
   .over-title { margin: 0 0 12px; font-size: 30px; }
+  #final-rows { text-align: left; margin: 6px 0 4px; }
+  /* POLISH: fim digno — fileiras legíveis, sua linha em destaque, título por resultado. */
+  #final-rows .srow { display: flex; justify-content: space-between; gap: 24px; padding: 6px 8px; font-size: 15px; border-bottom: 1px solid rgba(60,100,170,.25); }
+  #final-rows .srow.me { color: var(--cyan); font-weight: 700; background: rgba(68,204,255,.08); border-radius: 6px; }
+  #final-rows .srow.champ { color: #ffe08a; }
+  .over-title.win { color: #c9ffda; text-shadow: 0 0 22px rgba(81,255,122,.6); }
+  .over-title.lose { color: #ffb3c0; text-shadow: 0 0 22px rgba(255,77,109,.6); }
+  .over-title.draw { color: #ffe08a; text-shadow: 0 0 22px rgba(255,204,51,.6); }
+  #final-sub { font-size: 13px; color: var(--dim); margin: 0 0 10px; }
+  /* POLISH: confirmação de abate (vermelha) ≠ acerto (âmbar). */
+  #hitmarker.kill::before, #hitmarker.kill::after { background: #ff8ba0; box-shadow: 0 0 12px var(--red); }
+  /* POLISH: lock pulsante (alvo válido p/ míssil) — sem piscar o resto do HUD. */
+  #lock-ind.on { animation: lockpulse .9s ease-in-out infinite; }
+  @keyframes lockpulse { 50% { opacity: .55; } }
+  /* POLISH: seta de BOT (laranja) ≠ inimigo (vermelho) no indicador fora-de-tela. */
+  .os-arrow.bot { color: #ff9a6a; text-shadow: 0 0 8px #ff9a6a; }
+  /* POLISH: casco crítico pulsa a borda do painel (ver JS .critical). */
+  #top-left.critical { border-color: var(--red); animation: crit 1s ease-in-out infinite; }
+  @keyframes crit { 50% { box-shadow: 0 0 18px rgba(255,77,109,.55); } }
+  /* POLISH: respeita quem prefere menos movimento (SO) — sem animar mira/lock. */
+  @media (prefers-reduced-motion: reduce) {
+    #hitmarker.show, #lock-ind.on, #match-timer.urgent, #top-left.critical { animation: none; }
+  }
   #final-rows { margin-bottom: 8px; }
   @media (max-width: 720px) {
     #top-right { display: none; }
@@ -346,6 +369,7 @@
 <div id="screen-over" class="screen" style="display:none">
   <div class="card" style="text-align:center">
     <h2 id="final-title" class="over-title">🏁 Fim de jogo</h2>
+    <p id="final-sub" class="sub"></p>
     <div id="final-rows"></div>
     <div class="row" style="justify-content:center">
       <button id="btn-rematch" class="btn primary big">🔁 revanche</button>

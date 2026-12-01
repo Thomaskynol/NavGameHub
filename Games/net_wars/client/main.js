@@ -186,9 +186,9 @@ function startConn(retry = false) {
         if (v && renderer) renderer.explode(v.x, v.y, v.z, 1);
         renderer?.flashShip?.(ev.b);
         audio.explosion();
-        hud.onKill(ev.a, ev.b, names);
-        if (ev.b === myId) { deathAt = performance.now(); audio.hurt(); }
-        else if (ev.a === myId) { hud.hitmarker(); audio.hit(); }
+        hud.onKill(ev.a, ev.b, names, myId); // POLISH: meu abate ganha "VOCÊ ▸".
+        if (ev.b === myId) { deathAt = performance.now(); audio.hurt(); renderer?.addShake?.(0.9); } // POLISH: morte com shake maior.
+        else if (ev.a === myId) { hud.hitmarker('kill'); audio.hit(); renderer?.addShake?.(0.45); } // POLISH: abate confirma em vermelho + shake leve.
         if (latest) hud.update(latest, myId, extraLive());
       } else if (ev.kind === 'respawn') {
         if (ev.b === myId) { hud.toast('de volta à luta!', 'bonus'); audio.start(); }
@@ -528,7 +528,7 @@ function onGameOver(m, ev) {
   const scores = m.scores || {};
   const players = scores.players || scores;
   const rows = Object.entries(players)
-    .map(([id, e]) => ({ id, name: e.name || '?', kills: e.kills || 0, team: e.team }))
+    .map(([id, e]) => ({ id, name: e.name || '?', kills: e.kills || 0, deaths: e.deaths || 0, team: e.team }))
     .sort((a, b) => b.kills - a.kills);
   let title = '🏁 Fim de jogo';
   let iWon = false;
@@ -555,11 +555,18 @@ function onGameOver(m, ev) {
   }
   audio.gameOver(iWon);
   $('final-title').textContent = title;
+  // POLISH: fim digno — título colorido por resultado + resumo (só display).
+  const cls = ev.defeat ? 'lose' : ev.draw ? 'draw' : iWon ? 'win' : 'lose';
+  $('final-title').className = `over-title ${cls}`;
+  let sub = ev.defeat ? `a frota caiu na onda ${ev.wave || m.wave || '?'}` : ev.draw ? 'ninguém levou — peça revanche!' : iWon ? 'vitória!' : 'derrota — peça revanche!';
+  if (m.mode === 'survival' && !ev.defeat) sub = `sobreviveu até a onda ${m.wave || '?'} · ${sub}`;
+  $('final-sub').textContent = sub;
   $('final-rows').innerHTML = (m.mode === 'teams' && scores.teams
     ? `<div class="srow"><span>🔴 RED</span><span>${scores.teams.red} abates</span></div>
        <div class="srow"><span>🔵 BLUE</span><span>${scores.teams.blue} abates</span></div><hr>`
     : '') + (rows.map((r, i) =>
-      `<div class="srow${r.id === myId ? ' me' : ''}"><span>${i + 1}. ${r.team ? `[${r.team.toUpperCase()}] ` : ''}${escapeHtml(r.name)}${r.id === m.hostId ? ' ♛' : ''}</span><span>${r.kills} abates</span></div>`
+      // POLISH: K/D na tela final + campeão em dourado (só display, sem mudar dados).
+      `<div class="srow${r.id === myId ? ' me' : ''}${i === 0 && !ev.defeat ? ' champ' : ''}"><span>${i + 1}. ${r.team ? `[${r.team.toUpperCase()}] ` : ''}${escapeHtml(r.name)}${r.id === m.hostId ? ' ♛' : ''}</span><span>${r.kills} abates · ${r.deaths} mortes</span></div>`
     ).join('') || 'sem pontos');
   show(ui.over);
 }
@@ -626,6 +633,8 @@ function refreshLobby() {
 // ---- fiação das telas ----
 let ready = false;
 function wire() {
+  // POLISH: hover audível nos botões (som existente, sem assets).
+  document.querySelectorAll('.btn').forEach((b) => b.addEventListener('mouseenter', () => audio.hover()));
   ui.room.value = (ui.room.value.trim() || 'ffa1').toLowerCase();
   document.querySelectorAll('#m-modes button').forEach((b) => {
     if (b.dataset.mode === selMode) b.classList.add('on');
