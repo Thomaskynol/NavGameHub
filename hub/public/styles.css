@@ -1716,3 +1716,21 @@ main {
   .panel { background: #0c0a18; }
 }
 
+/* Lane 2 — arcade-neon legibilidade (catálogo/salas, só visual, sem CDN). */
+.game-desc { color: #d7d1ef; }
+.game-card:focus-within {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent, var(--cyan)) 45%, var(--line));
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.34), 0 0 26px color-mix(in srgb, var(--accent, var(--cyan)) 10%, transparent);
+}
+.room-code-chip { text-shadow: 0 0 12px color-mix(in srgb, var(--accent, var(--cyan)) 55%, transparent); }
+.room-row { transition: border-color 0.16s ease, background 0.16s ease, transform 0.12s ease; }
+.room-row:hover {
+  border-color: color-mix(in srgb, var(--accent, var(--cyan)) 40%, var(--line));
+  background: rgba(14, 12, 30, 0.78);
+}
+.room-occupancy { color: var(--text); border-color: var(--line-strong); }
+.game-card .btn-card:focus-visible,
+.room-row .btn:focus-visible,
+.join-form .btn:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--cyan); }
+

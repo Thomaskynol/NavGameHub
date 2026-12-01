@@ -14,8 +14,9 @@ test('catálogo, /api/rooms, /health e proteção de caminho', async (t) => {
   const vava = await startFakeGame({ id: 'vava' });
   const catan = await startFakeGame({ id: 'catan' });
   const netwars = await startFakeGame({ id: 'netwars' });
+  const prettierrpg = await startFakeGame({ id: 'prettierrpg' });
   const { hub, port } = await startTestHub({
-    ports: { arcade: arcade.port, vava: vava.port, catan: catan.port, netwars: netwars.port },
+    ports: { arcade: arcade.port, vava: vava.port, catan: catan.port, netwars: netwars.port, prettierrpg: prettierrpg.port },
   });
   const clients = [];
 
@@ -32,6 +33,7 @@ test('catálogo, /api/rooms, /health e proteção de caminho', async (t) => {
     await vava.close();
     await catan.close();
     await netwars.close();
+    await prettierrpg.close();
   });
 
   const a = await connectClient(port);
@@ -39,7 +41,7 @@ test('catálogo, /api/rooms, /health e proteção de caminho', async (t) => {
   await a.hello({ nick: 'Alice' });
 
   const catalog = await a.next((message) => message.t === 'catalog');
-  assert.equal(catalog.games.length, 4);
+  assert.equal(catalog.games.length, 5);
   assert.equal(catalog.games.every((game) => game.status === 'online'), true);
   assert.deepEqual(catalog.rooms, []);
   assert.deepEqual(Object.keys(catalog.games[0]).sort(), [

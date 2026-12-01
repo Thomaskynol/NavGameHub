@@ -75,12 +75,19 @@ try {
   await A.screenshot({ path: shotPath('catan-match-a.png') });
 
   // Lado do jogo, via UI real dentro dos iframes: pronto nos 3 + iniciar (anfitrião).
+  // O modo Hub do Catan marca pronto sozinho ao entrar (autoReady, App.tsx):
+  // o botão pode já estar em 'Não estou pronto'. Matchers EXATOS — o frouxo
+  // {name:'Estou pronto'} casa 'Não estou pronto' por substring e DESMARCA.
+  // Só clica quem ainda não está pronto; nunca clica no botão de desmarcar.
   const gameFrames = [A, B, C].map((p) => p.frameLocator('#match-frame-wrap iframe'));
   for (const gf of gameFrames) {
-    await gf.getByRole('button', { name: 'Estou pronto' }).click({ timeout: 20000 });
+    const pronto = gf.getByRole('button', { name: 'Estou pronto', exact: true });
+    const desmarcar = gf.getByRole('button', { name: 'Não estou pronto', exact: true });
+    await pronto.or(desmarcar).first().waitFor({ state: 'visible', timeout: 20000 });
+    if ((await pronto.count()) > 0) await pronto.click({ timeout: 10000 });
   }
   console.log('[cb] 3 prontos no jogo');
-  await gameFrames[0].getByRole('button', { name: 'Iniciar partida' }).click({ timeout: 20000 });
+  await gameFrames[0].getByRole('button', { name: 'Iniciar partida', exact: true }).click({ timeout: 20000 });
   console.log('[cb] partida iniciada no jogo');
 
   const win = await fetch(`${E2E.gameBase(E2E.catanPort)}/__hub/test/win?room=${gameCode}`, {

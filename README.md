@@ -27,6 +27,7 @@ Todo o resto (entrar nos jogos, salas, prontidão) acontece dentro do Hub. Ningu
 | Asfalto Vivo  | 8091  | `GET /api/info` | `npm start` em `Games/ArcadeAI_race_game` |
 | VAVA2D        | 8092  | `GET /health`   | `npm start --workspace @vava/server` em `Games/VAVA2D` |
 | Catan Deluxe  | 8093  | `GET /health`   | `npm start` em `Games/Catan` (requer `npm run build`) |
+| PrettierRPG   | 8094  | `GET /health`   | `npm start` em `Games/prettierRPG` |
 
 Todos escutam em `0.0.0.0`. As portas podem ser sobrescritas com `HUB_PORT`, `ARCADE_PORT`, `VAVA_PORT`, `CATAN_PORT` (padrões 8090, 8091, 8092, 8093). `start.sh` valida (inteiro 1–65535), reclama antes de subir se a porta já está ocupada e exporta as quatro variáveis: o Hub lê as portas do ambiente com fallback para `hub/games.json`, cada jogo recebe a sua via `PORT` e os health checks usam as mesmas portas. Exemplo: `ARCADE_PORT=8191 bash start.sh`. Detalhes do contrato entre Hub e jogos: `hub/PROTOCOLO.md`; guia para integrar um jogo novo: `Docs/INTEGRACAO_JOGOS.md`.
 

@@ -203,9 +203,22 @@ export function createEngine({ mount, getSettings }) {
   // ---------------------------------------------------------------- cena
 
   function buildScene(track) {
-    const env = track.env || {};
+    const raw = track.env || {};
+    // Noite arcade-neon: mesma geometria, só paleta (sem mudar regras/física).
+    // shortcut: base noturna fixa por enquanto; se precisar variar por tema,
+    // derivar de raw com tint por track.theme.
+    const env = {
+      sky: '#070512',
+      fog: '#0d0826',
+      fogNear: raw.fogNear != null ? raw.fogNear : 140,
+      fogFar: raw.fogFar != null ? raw.fogFar : 1000,
+      ground: '#0e1020',
+      groundFar: '#05030c',
+      sun: '#bfe9ff',
+      ambient: '#5a6ea8',
+    };
     scene = new THREE.Scene();
-    scene.background = new THREE.Color(env.sky || '#88c8e8');
+    scene.background = new THREE.Color(env.sky);
     if (env.fog) {
       scene.fog = new THREE.Fog(
         new THREE.Color(env.fog),
@@ -217,11 +230,11 @@ export function createEngine({ mount, getSettings }) {
     camera = new THREE.PerspectiveCamera(60, 1, 0.5, 3000);
     scene.add(camera); // speed-lines são filhas da câmera
 
-    ambient = new THREE.AmbientLight(new THREE.Color(env.ambient || '#8090a0'), 0.9);
+    ambient = new THREE.AmbientLight(new THREE.Color(env.ambient), 1.0);
     baseAmbientI = ambient.intensity;
     scene.add(ambient);
 
-    sun = new THREE.DirectionalLight(new THREE.Color(env.sun || '#ffffff'), 1.35);
+    sun = new THREE.DirectionalLight(new THREE.Color(env.sun), 1.1);
     sun.position.set(80, 140, 50);
     scene.add(sun);
     scene.add(sun.target);
@@ -238,16 +251,16 @@ export function createEngine({ mount, getSettings }) {
       sun.shadow.bias = -0.0004;
     }
 
-    // solo: placa próxima (grama/concreto) + placa distante (areia/asfalto)
+    // solo: placa próxima + placa distante (base noturna p/ contraste neon)
     const groundFar = new THREE.Mesh(
       new THREE.PlaneGeometry(6000, 6000),
-      new THREE.MeshStandardMaterial({ color: env.groundFar || env.ground || '#6a7a5a', roughness: 1 }),
+      new THREE.MeshStandardMaterial({ color: env.groundFar, roughness: 1 }),
     );
     groundFar.rotation.x = -Math.PI / 2;
     groundFar.position.y = -0.08;
     const groundNear = new THREE.Mesh(
       new THREE.PlaneGeometry(1800, 1800),
-      new THREE.MeshStandardMaterial({ color: env.ground || '#6a7a5a', roughness: 1 }),
+      new THREE.MeshStandardMaterial({ color: env.ground, roughness: 1 }),
     );
     groundNear.rotation.x = -Math.PI / 2;
     if (quality === 'high') groundNear.receiveShadow = true;
@@ -335,17 +348,31 @@ export function createEngine({ mount, getSettings }) {
   function buildRoad(samples) {
     const asphalt = new THREE.Mesh(
       ribbonGeometry(samples, (s) => ({ cLat: 0, half: s.w * 0.5 }), 0.02),
-      new THREE.MeshStandardMaterial({ color: '#3E434C', roughness: 0.95, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: '#14141f', roughness: 0.9, flatShading: true }),
     );
     scene.add(asphalt);
-    // linhas de borda brancas
-    const edgeMat = new THREE.MeshBasicMaterial({ color: '#E8E8EC' });
-    for (const side of [1, -1]) {
-      scene.add(new THREE.Mesh(
-        ribbonGeometry(samples, (s) => ({ cLat: side * (s.w * 0.5 - 0.55), half: 0.12 }), 0.03),
-        edgeMat,
-      ));
-    }
+    // bordas neon: esquerda ciano, direita magenta (legibilidade de lado + identidade).
+    const edgeL = new THREE.MeshBasicMaterial({ color: '#00e5ff' });
+    const edgeR = new THREE.MeshBasicMaterial({ color: '#ff2d78' });
+    scene.add(new THREE.Mesh(
+      ribbonGeometry(samples, (s) => ({ cLat: (s.w * 0.5 - 0.55), half: 0.14 }), 0.03),
+      edgeL,
+    ));
+    scene.add(new THREE.Mesh(
+      ribbonGeometry(samples, (s) => ({ cLat: -(s.w * 0.5 - 0.55), half: 0.14 }), 0.03),
+      edgeR,
+    ));
+    // brilho sob o asfalto: halo largo e transparente nas mesmas cores.
+    const glowL = new THREE.MeshBasicMaterial({ color: '#00e5ff', transparent: true, opacity: 0.16, depthWrite: false });
+    const glowR = new THREE.MeshBasicMaterial({ color: '#ff2d78', transparent: true, opacity: 0.16, depthWrite: false });
+    scene.add(new THREE.Mesh(
+      ribbonGeometry(samples, (s) => ({ cLat: (s.w * 0.5 - 0.55), half: 0.65 }), 0.015),
+      glowL,
+    ));
+    scene.add(new THREE.Mesh(
+      ribbonGeometry(samples, (s) => ({ cLat: -(s.w * 0.5 - 0.55), half: 0.65 }), 0.015),
+      glowR,
+    ));
   }
 
   function buildStartLine() {
@@ -373,6 +400,15 @@ export function createEngine({ mount, getSettings }) {
         scene.add(m);
       }
     }
+    // halo neon sob a linha de largada (orientação da pista, sem mudar geometria).
+    const glowGeo = new THREE.PlaneGeometry(w + 1.2, 2.6);
+    glowGeo.rotateX(-Math.PI / 2);
+    const glow = new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({
+      color: '#00e5ff', transparent: true, opacity: 0.14, depthWrite: false,
+    }));
+    glow.position.set(p.x, 0.02, p.z);
+    glow.rotation.y = p.heading;
+    scene.add(glow);
   }
 
   function buildBarriers(samples) {
@@ -380,7 +416,11 @@ export function createEngine({ mount, getSettings }) {
     const n = Math.floor(sampler.length / step);
     const count = n * 2;
     const geo = new THREE.BoxGeometry(0.22, 0.85, 0.22);
-    const mat = new THREE.MeshStandardMaterial({ color: '#D8DCE2', roughness: 0.7, flatShading: true });
+    // postes escuros com emissivo ciano sutil (neon sem custo de luz extra).
+    const mat = new THREE.MeshStandardMaterial({
+      color: '#1c2136', roughness: 0.6, flatShading: true,
+      emissive: '#00e5ff', emissiveIntensity: 0.18,
+    });
     const mesh = new THREE.InstancedMesh(geo, mat, count);
     const dummy = new THREE.Object3D();
     let k = 0;
@@ -548,11 +588,12 @@ export function createEngine({ mount, getSettings }) {
   function buildFlame(parent) {
     const geo = new THREE.ConeGeometry(0.22, 0.9, 8);
     geo.rotateX(-Math.PI / 2); // ápice → −Z (para trás)
-    flame = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#FF8A2A' }));
+    // nitro neon: núcleo ciano + luz magenta (identidade arcade, sem mudar duração).
+    flame = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#35f1ff' }));
     flame.position.set(0, 0.55, -2.45);
     flame.visible = false;
     parent.add(flame);
-    flameLight = new THREE.PointLight('#FF9A3C', 0, 16);
+    flameLight = new THREE.PointLight('#ff3d81', 0, 18);
     flameLight.position.set(0, 0.7, -2.6);
     parent.add(flameLight);
   }
@@ -592,6 +633,7 @@ export function createEngine({ mount, getSettings }) {
     for (let i = 0; i < SMOKE_MAX; i++) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({
         map: tex, transparent: true, depthWrite: false, opacity: 0,
+        color: '#aee9ff',
       }));
       sp.visible = false;
       sp.userData = { life: 0, max: 0.9 };
@@ -604,7 +646,7 @@ export function createEngine({ mount, getSettings }) {
     speedLines = new THREE.Group();
     const geo = new THREE.BoxGeometry(0.03, 0.03, 2.6);
     const mat = new THREE.MeshBasicMaterial({
-      color: '#FFFFFF', transparent: true, opacity: 0, depthWrite: false,
+      color: '#7df9ff', transparent: true, opacity: 0, depthWrite: false,
     });
     const n = 16;
     for (let i = 0; i < n; i++) {
@@ -762,15 +804,15 @@ export function createEngine({ mount, getSettings }) {
       tiltPitch += (pitchT - tiltPitch) * k;
       localMesh.setTilt(tiltRoll, tiltPitch);
 
-      // chama do nitro
+      // chama do nitro (neon: núcleo ciano + halo magenta)
       if (flame) {
         const on = car.nitroActive && car.nitro > 0;
         flame.visible = on;
         if (on) {
-          const fl = 1 + Math.sin(performance.now() * 0.04) * 0.18;
-          flame.scale.set(fl, fl, 0.8 + fl * 0.4);
+          const fl = 1 + Math.sin(performance.now() * 0.04) * 0.22;
+          flame.scale.set(fl, fl, 0.8 + fl * 0.5);
         }
-        if (flameLight) flameLight.intensity = on ? 1.3 * fxI + Math.random() * 0.3 : 0;
+        if (flameLight) flameLight.intensity = on ? 2.0 * fxI + Math.random() * 0.4 : 0;
       }
     }
 
@@ -812,7 +854,7 @@ export function createEngine({ mount, getSettings }) {
       const sp01 = Math.min(1, Math.abs(car.v) / (PHYSICS.maxSpeed * NITRO.speedBoost));
       const vis = sp01 > 0.55;
       speedLines.visible = vis;
-      if (vis) speedLines.children[0].material.opacity = 0.28 * ((sp01 - 0.55) / 0.45);
+      if (vis) speedLines.children[0].material.opacity = 0.45 * ((sp01 - 0.55) / 0.45);
     }
 
     updateCamera(dt);

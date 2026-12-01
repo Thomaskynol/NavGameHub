@@ -222,110 +222,176 @@ const run = async () => {
         : 0;
       ok(moved > 20, `movimento por tecla na Horda (Δ ${moved.toFixed(0)}px)`);
 
-      // DANO REAL: mira num zumbi próximo e segura o tiro; screenshot DURANTE
-      // a rajada (flash 140ms + número de dano 0.75s + partículas + barra).
-      // Caça: anda até um zumbi vivo (WASD contínuo) em vez de esperar ele
-      // chegar perto — sem isso o teste flakea quando o spawn é longe.
-      let prey = null;
-      const tPrey = Date.now();
+      // DANO REAL (anti-flake): bala para em obstáculo — colisão real do
+      // servidor via segmentCircleHit sobre obstaclesFor (correto no jogo).
+      // Mira exige linha de tiro livre: caça até ≤320px, rajada curta,
+      // confere dano no snapshot; sem dano, re-seleciona outro alvo DISTINTO
+      // (até 6 tentativas). Dano>0 prova a linha livre. Screenshot DURANTE
+      // a rajada que fere (flash 140ms + número 0.75s + partículas + barra).
+      const hpSum = (s) => s.zombies.reduce((acc, z) => acc + z.health, 0);
+      const triedIds = new Set();
       const held = new Set();
       const setKeys = async (want) => {
         for (const k of [...held].filter((k) => !want.includes(k))) { await A.keyboard.up(k); held.delete(k); }
         for (const k of want.filter((k) => !held.has(k))) { await A.keyboard.down(k); held.add(k); }
       };
-      try {
-        for (;;) {
-          const s = await snapOf(A).catch(() => null);
-          if (s?.you) {
-            const near = s.zombies
-              .filter((z) => z.health > 0)
-              .map((z) => ({ z, d: Math.hypot(z.x - s.you.x, z.y - s.you.y) }))
-              .sort((a, b) => a.d - b.d)[0];
-            if (near) {
-              if (near.d < 480) { prey = near.z; break; }
-              const want = [];
-              if (near.z.y < s.you.y - 30) want.push('KeyW');
-              else if (near.z.y > s.you.y + 30) want.push('KeyS');
-              if (near.z.x < s.you.x - 30) want.push('KeyA');
-              else if (near.z.x > s.you.x + 30) want.push('KeyD');
-              await setKeys(want);
+      const ensureAliveA = async () =>
+        waitFor(A, (s) => s.you?.alive === true, 45_000, 'respawn de A p/ atirar');
+      // Anda até o alvo id ficar a maxDist (o zumbi se move; re-mira a cada
+      // amostra). Retorna o alvo fresco ou null (timeout/morreu/caiu).
+      const walkTo = async (id, maxDist, timeoutMs) => {
+        const t0 = Date.now();
+        try {
+          for (;;) {
+            const s = await snapOf(A).catch(() => null);
+            const me = s?.you;
+            const z = s?.zombies.find((c) => c.id === id && c.health > 0);
+            if (!z || !me) return null;
+            if (!me.alive) return null;
+            if (Math.hypot(z.x - me.x, z.y - me.y) <= maxDist) return z;
+            const want = [];
+            if (z.y < me.y - 30) want.push('KeyW');
+            else if (z.y > me.y + 30) want.push('KeyS');
+            if (z.x < me.x - 30) want.push('KeyA');
+            else if (z.x > me.x + 30) want.push('KeyD');
+            await setKeys(want);
+            if (Date.now() - t0 > timeoutMs) return null;
+            await sleep(350);
+          }
+        } finally {
+          await setKeys([]);
+        }
+      };
+      // Uma tentativa num alvo distinto: caça até perto, recarrega, rajada
+      // curta com re-mira. Retorna a prova de dano por-alvo (imune a spawns
+      // da onda, que somem HP no total): { hurt, shot, id, hpBefore, hpAfter }.
+      const tryTarget = async (id, burstMs) => {
+        await ensureAliveA();
+        const z = await walkTo(id, 320, 25_000);
+        if (!z) return { hurt: false };
+        triedIds.add(id);
+        const snapBefore = await snapOf(A);
+        const hpMapBefore = new Map((snapBefore?.zombies ?? []).map((c) => [c.id, c.health]));
+        const hpBefore = z.health;
+        const pt = await screenOf(A, z.x, z.y);
+        if (!pt) return { hurt: false };
+        // Pente cheio antes da rajada (recarga manual — "R · recarregar").
+        await A.keyboard.press('KeyR');
+        await sleep(1500);
+        await ensureAliveA();
+        await A.mouse.move(pt.x, pt.y);
+        await A.mouse.down();
+        let hurt = false;
+        let shot = false;
+        let proofId = id;
+        let proofAfter = hpBefore;
+        try {
+          const t0 = Date.now();
+          while (Date.now() - t0 < burstMs) {
+            await sleep(300);
+            const s = await snapOf(A).catch(() => null);
+            if (!s?.you?.alive) break;
+            const p = s.zombies.find((c) => c.id === id);
+            if (p && p.health > 0) {
+              const q = await screenOf(A, p.x, p.y);
+              if (q) await A.mouse.move(q.x, q.y);
+              if (p.health < hpBefore) {
+                hurt = true;
+                proofAfter = p.health;
+                await A.screenshot({ path: join(SHOTS, 'vava-visual-damage.png') });
+                shot = true;
+                break;
+              }
+            } else {
+              hurt = true; // morreu = sofreu dano
+              proofAfter = 0;
+              break;
             }
           }
-          if (Date.now() - tPrey > 60_000) throw new Error('timeout caçando zumbi p/ atirar');
-          await sleep(400);
+          if (!hurt) {
+            // Acerto em OUTRO zumbi (rajada varreu): diff por id, à prova
+            // de spawn (spawn só adiciona HP, nunca reduz).
+            const sEnd = await snapOf(A).catch(() => null);
+            for (const c of sEnd?.zombies ?? []) {
+              const before = hpMapBefore.get(c.id);
+              if (before !== undefined && c.health < before) {
+                hurt = true;
+                proofId = c.id;
+                proofAfter = c.health;
+                break;
+              }
+            }
+            if (!hurt) {
+              for (const [cid, hpb] of hpMapBefore) {
+                const still = (sEnd?.zombies ?? []).find((c) => c.id === cid);
+                if ((!still || still.health <= 0) && hpb > 0) {
+                  hurt = true;
+                  proofId = cid;
+                  proofAfter = 0;
+                  break;
+                }
+              }
+            }
+          }
+        } finally {
+          await A.mouse.up();
         }
-      } finally {
-        await setKeys([]);
+        return { hurt, shot, id: proofId, hpBefore: hpMapBefore.get(proofId) ?? hpBefore, hpAfter: proofAfter };
+      };
+      let proof = null;
+      for (let attempt = 0; attempt < 6 && !proof; attempt += 1) {
+        const sPick = await snapOf(A).catch(() => null);
+        const next = sPick?.zombies
+          .filter((z) => z.health > 0 && !triedIds.has(z.id))
+          .map((z) => ({ z, d: Math.hypot(z.x - sPick.you.x, z.y - sPick.you.y) }))
+          .sort((a, b) => a.d - b.d)[0]?.z ?? null;
+        if (!next) break;
+        console.log(`   [mira] tentativa ${attempt + 1}: alvo z_${next.id} (${next.kind})`);
+        const r = await tryTarget(next.id, 2500);
+        if (r.hurt) {
+          proof = { id: r.id, hpBefore: r.hpBefore, hpAfter: r.hpAfter };
+          if (!r.shot) {
+            await A.screenshot({ path: join(SHOTS, 'vava-visual-damage.png') });
+          }
+        }
       }
-      const hpSum = (s) => s.zombies.reduce((acc, z) => acc + z.health, 0);
-      const hpBefore = hpSum(await snapOf(A));
-      const preyId = prey.id;
-      const preyHpBefore = prey.health;
-      const pt = await screenOf(A, prey.x, prey.y);
-      if (!pt) throw new Error('sem câmera/render p/ mirar');
-      // Pente cheio antes da rajada (recarga é manual — "R · recarregar").
-      await A.keyboard.press('KeyR');
-      await sleep(1500);
-      await A.mouse.move(pt.x, pt.y);
-      await A.mouse.down();
-      let hurt = false;
-      try {
-        for (let i = 0; i < 14; i += 1) {
-          await sleep(400);
-          const s = await snapOf(A).catch(() => null);
-          const p = s?.zombies.find((z) => z.id === preyId);
-          if (p && p.health > 0) {
-            const q = await screenOf(A, p.x, p.y);
-            if (q) await A.mouse.move(q.x, q.y);
-            if (p.health < preyHpBefore) { hurt = true; break; }
-          } else if (!p) { hurt = true; break; } // morreu = sofreu dano
-        }
-        const sMid = await snapOf(A).catch(() => null);
-        const pMid = sMid?.zombies.find((z) => z.id === preyId);
-        // Screenshot no meio da rajada: flash + número + barra visíveis.
-        await A.screenshot({ path: join(SHOTS, 'vava-visual-damage.png') });
+      const sAfter = await snapOf(A).catch(() => null);
+      if (!proof) {
+        ok(false, 'flash/partícula de dano: sem dano em 6 alvos distintos (linhas bloqueadas?)');
+        ok(false, `dano real no snapshot: nenhum alvo perdeu HP em 6 tentativas (total ${sAfter ? hpSum(sAfter) : '?'})`);
+      } else {
+        const pMid = sAfter?.zombies.find((z) => z.id === proof.id);
         if (pMid && pMid.health > 0) {
           const q = await screenOf(A, pMid.x, pMid.y);
           if (q) {
             // Flash branco (#ffffff) ou partícula de hit no recorte do alvo.
             const flash = await countPixels(A, q.x, q.y, 30, ['#ffffff', '#ffcf7a', '#d98545']);
-            console.log(`   [dano] alvo hp ${preyHpBefore} -> ${pMid.health}/${pMid.maxHealth ?? '?'} px-hit-frac=${flash.frac.toFixed(4)}`);
+            console.log(`   [dano] alvo hp ${proof.hpBefore} -> ${pMid.health}/${pMid.maxHealth ?? '?'} px-hit-frac=${flash.frac.toFixed(4)}`);
             ok(flash.ok && flash.frac > 0.001, `flash/partícula de dano visível no alvo (frac=${flash.frac.toFixed(4)})`);
+          } else {
+            ok(false, 'sem coordenadas de tela p/ flash do alvo ferido');
           }
         } else {
           console.log('   [dano] alvo morreu na rajada (dano comprovado pelo abate)');
           ok(true, 'alvo abatido na rajada (dano comprovado)');
         }
-      } finally {
-        await A.mouse.up();
+        ok(proof.hpAfter < proof.hpBefore, `dano real no snapshot (alvo z_${proof.id} hp ${proof.hpBefore} -> ${proof.hpAfter})`);
       }
-      const sAfter = await snapOf(A);
-      ok(hpSum(sAfter) < hpBefore || hurt, `dano real no snapshot (HP total ${hpBefore} -> ${hpSum(sAfter)})`);
 
-      // BARRA DE VIDA: rajadas curtas num alvo resistente (brute 80hp) até
-      // haver um zumbi vivo danificado; sem atirar — só a barra importa.
-      let wounded = null;
+      // BARRA DE VIDA: precisa de um zumbi vivo DANIFICADO. Reusa a rotina
+      // anti-flake (alvos distintos, linha livre provada por dano>0); cada
+      // tentativa deixa rastro de HP — o primeiro ferido vivo serve.
+      let wounded = (sAfter?.zombies ?? [])
+        .filter((z) => z.health > 0 && z.maxHealth != null && z.health < z.maxHealth)
+        .sort((a, b) => (a.health / (a.maxHealth || 1)) - (b.health / (b.maxHealth || 1)))[0] ?? null;
       for (let attempt = 0; attempt < 3 && !wounded; attempt += 1) {
         const sPick = await snapOf(A).catch(() => null);
         const pick = sPick?.zombies
-          .filter((z) => z.health > 0 && (z.maxHealth ?? 0) >= 80)
+          .filter((z) => z.health > 0 && !triedIds.has(z.id))
           .map((z) => ({ z, d: Math.hypot(z.x - sPick.you.x, z.y - sPick.you.y) }))
-          .filter((c) => c.d < 600)
-          .sort((a, b) => b.z.health - a.z.health)[0]?.z
-          ?? sPick?.zombies
-            .filter((z) => z.health > 0)
-            .map((z) => ({ z, d: Math.hypot(z.x - sPick.you.x, z.y - sPick.you.y) }))
-            .sort((a, b) => a.d - b.d)[0]?.z
-          ?? null;
-        if (!pick || !sPick?.you) break;
-        const pp = await screenOf(A, pick.x, pick.y);
-        if (!pp) break;
-        await A.keyboard.press('KeyR');
-        await sleep(1500);
-        await A.mouse.move(pp.x, pp.y);
-        await A.mouse.down();
-        await sleep(900);
-        await A.mouse.up();
+          .sort((a, b) => a.d - b.d)[0]?.z ?? null;
+        if (!pick) break;
+        await tryTarget(pick.id, 1200);
         await sleep(400);
         const sChk = await snapOf(A).catch(() => null);
         wounded = sChk?.zombies

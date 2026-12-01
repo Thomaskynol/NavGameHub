@@ -13,7 +13,7 @@ PID_DIR="$ROOT/.run/pids"
 
 say() { printf '%s\n' "$*"; }
 
-SERVICES="hub arcade vava catan"
+SERVICES="hub arcade vava catan netwars prettierrpg"
 
 # --- identidade de instância (mesma lógica do start.sh; este arquivo anda sozinho) --
 proc_starttime() { # pid → starttime (campo 22 de /proc/<pid>/stat); falha se sumiu

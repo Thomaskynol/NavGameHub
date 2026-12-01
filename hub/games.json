@@ -56,6 +56,20 @@
       "healthPath": "/health",
       "accent": "#7df9ff",
       "tags": ["espacial", "3D", "combate"]
+    },
+    {
+      "id": "prettierrpg",
+      "name": "PrettierRPG",
+      "tagline": "Arena isométrica",
+      "description": "Arena de combate isométrica em rede local, com modos FFA, 2v2 e PvE, prontidão e início automático por quórum.",
+      "minPlayers": 2,
+      "maxPlayers": 12,
+      "midMatchJoin": false,
+      "codeLength": 4,
+      "port": 8094,
+      "healthPath": "/health",
+      "accent": "#c084fc",
+      "tags": ["arena", "RPG", "isométrico"]
     }
   ]
 }

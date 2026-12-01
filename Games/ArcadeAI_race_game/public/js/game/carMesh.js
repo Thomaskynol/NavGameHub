@@ -32,7 +32,8 @@ export function buildCarMesh(colorHex = '#e5484d') {
   const group = new THREE.Group();
 
   const paint = new THREE.MeshStandardMaterial({
-    color: colorHex, flatShading: true, metalness: 0.15, roughness: 0.55,
+    color: colorHex, flatShading: true, metalness: 0.35, roughness: 0.4,
+    emissive: colorHex, emissiveIntensity: 0.28,
   });
   const dark = new THREE.MeshStandardMaterial({
     color: '#23262e', flatShading: true, metalness: 0.05, roughness: 0.85,
@@ -41,10 +42,10 @@ export function buildCarMesh(colorHex = '#e5484d') {
     color: '#86b6d6', flatShading: true, metalness: 0.2, roughness: 0.25,
   });
   const lampWhite = new THREE.MeshStandardMaterial({
-    color: '#f5f0d8', flatShading: true, emissive: '#3a3620', roughness: 0.4,
+    color: '#f5f0d8', flatShading: true, emissive: '#9be9ff', emissiveIntensity: 0.9, roughness: 0.4,
   });
   const lampRed = new THREE.MeshStandardMaterial({
-    color: '#d8323a', flatShading: true, emissive: '#300607', roughness: 0.4,
+    color: '#d8323a', flatShading: true, emissive: '#ff2040', emissiveIntensity: 0.9, roughness: 0.4,
   });
 
   // corpo inclinável (roll/pitch) sob as rodas — tilt não afeta rodas
@@ -104,6 +105,16 @@ export function buildCarMesh(colorHex = '#e5484d') {
 
   for (const m of [chassis, cabin, bumperF, bumperR, ...wheels]) m.castShadow = true;
   group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+
+  // underglow neon: plano aditivo sob o carro na cor da pintura (só visual).
+  const glowGeo = new THREE.PlaneGeometry(2.6, 4.8);
+  glowGeo.rotateX(-Math.PI / 2);
+  const glow = new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({
+    color: colorHex, transparent: true, opacity: 0.32,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  glow.position.y = 0.06;
+  group.add(glow);
 
   return {
     group,

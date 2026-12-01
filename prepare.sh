@@ -62,6 +62,7 @@ install_deps "Games/ArcadeAI_race_game" "Asfalto Vivo (Arcade)"
 install_deps "Games/VAVA2D" "VAVA2D"
 install_deps "Games/Catan" "Catan Deluxe"
 install_deps "Games/net_wars" "Net Wars"
+install_deps "Games/prettierRPG" "PrettierRPG"
 
 # --- 3. builds de produção ----------------------------------------------------
 say "[prepare] gerando build do cliente VAVA2D ..."
