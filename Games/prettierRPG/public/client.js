@@ -1059,7 +1059,7 @@ function consumirAck(a) {
     const eu = me();
     if (a.ok) {
       AudioX.skill(); // som de sucesso SÓ no aceite
-      if (eu) voarMachado(pd, eu);
+      if (eu) { voarMachado(pd, eu); try { impacto(eu.x, eu.y, '#ffd54f'); } catch {} } // flash de lançamento
       // aceito-absorvido: feedback de aceite+bloqueio sem fingir dano (número só sai de delta de HP, que não há)
       if ((a.absorbed || 0) > 0 && (a.dmg || 0) === 0 && (a.healed || 0) === 0) toast('Bloqueado — absorvido (sem dano).');
     } else {
@@ -1182,7 +1182,7 @@ function detectarDeltas(s) {
       }
       if (cresceu || castNovo || chanNovo || e2efeito) {
         AudioX.skill();
-        if (eu) voarMachado(pd, eu);
+        if (eu) { voarMachado(pd, eu); try { impacto(eu.x, eu.y, '#ffd54f'); } catch {} } // flash de lançamento
         return false; // aceite consumido
       }
       return true; // segue pendente
@@ -1195,11 +1195,13 @@ function detectarDeltas(s) {
       const diff = p.hp - antes;
       if (diff < 0) {
         numAcum(p.id, p.x, p.y, diff, 'dano');
+        try { impacto(p.x, p.y, '#ff6b6b'); } catch {} // anel de impacto (some se FPS < 30)
       } else if (diff > 0) {
         const souEu = p.id === myId;
         const mesmoTime = snap && timeDe(p) !== null && timeDe(me()) === timeDe(p);
         if (souEu || mesmoTime) {
           numAcum(p.id, p.x, p.y, diff, 'cura'); // soma; toda cura efetiva aparece (sem limiar)
+          try { impacto(p.x, p.y, '#7be495'); } catch {}
         }
       }
     }
@@ -1215,7 +1217,7 @@ function detectarDeltas(s) {
     else {
       if (prevMon && prevMon.alive && mo.hp !== prevMon.hp) {
         const diff = mo.hp - prevMon.hp;
-        if (diff < 0) numAcum('__monster__', mo.x, mo.y, diff, 'dano'); // vermelho, todos veem
+        if (diff < 0) { numAcum('__monster__', mo.x, mo.y, diff, 'dano'); try { impacto(mo.x, mo.y, '#ff6b6b'); } catch {} } // vermelho, todos veem
         else if (diff > 0) numAcum('__monster__', mo.x, mo.y, diff, 'cura'); // raro; monstro sem privacidade
       }
       prevMon = { hp: mo.hp, alive: true }; // morto→vivo (respawn cheio) não gera número
@@ -1226,7 +1228,7 @@ function detectarDeltas(s) {
     if (prevDum && du.hp !== prevDum.hp) {
       const diff = du.hp - prevDum.hp;
       // boneco nunca recebe dano (sim §5): delta negativo = reset a 25%, sem número
-      if (diff > 0) numAcum('__dummy__', du.x, du.y, diff, 'cura'); // verde; alvo cooperativo
+      if (diff > 0) { numAcum('__dummy__', du.x, du.y, diff, 'cura'); try { impacto(du.x, du.y, '#7be495'); } catch {} } // verde; alvo cooperativo
     }
     prevDum = { hp: du.hp };
   } else prevDum = null;
@@ -1318,7 +1320,7 @@ function renderLobby(s) {
     const tp = timeDe(p);
     const cls = p.id === myId ? 'eu' : (tp !== null && meuTime !== null && tp === meuTime ? 'aliado' : 'inimigo');
     const equipe = (p.team === 0 || p.team === 1) ? ` · Equipe ${p.team === 0 ? 'azul' : 'vermelha'}` : (p.id === myId ? ` · Equipe ${esc(equipeLocal)} (local)` : '');
-    return `<div class="jog-linha"><div class="jog-topo"><span class="ponto ${cls}"></span><b>${esc(p.nick)}${eu}</b>` +
+    return `<div class="jog-linha${p.ready ? ' pronto' : ''}"><div class="jog-topo"><span class="ponto ${cls}"></span><b>${esc(p.nick)}${eu}</b>` +
       `<span class="etiqueta">${p.ready ? 'Pronto ✓' : 'Preparando…'}</span><span class="nota">${equipe}${p.left ? ' · saiu' : ''}${p.disconnected ? ' · reconectando…' : ''}</span></div>` +
       `<div class="build-completa">${nomeBuildCompleta(p.build)}</div></div>`;
   }).join('') || '<p class="nota">Aguardando jogadores…</p>';
@@ -1336,8 +1338,9 @@ function mostrarResultado(s) {
   const caixa = el.querySelector('.result-caixa');
   if (caixa) caixa.classList.toggle('vitoria', vitoriaMinha); // só moldura/legibilidade
   if (vitoriaMinha) AudioX.vitoria(); else AudioX.derrota();
+  const win = new Set(r.winners || []);
   const linhas = (r.board || []).map((b) =>
-    `<tr><td>${esc(b.nick)}</td><td>${b.kills}</td><td>${b.deaths}</td><td>${b.dmgDealt}</td><td>${b.dmgTaken}</td><td>${b.healDone}</td></tr>`).join('');
+    `<tr${win.has(b.nick) ? ' class="vencedor"' : ''}><td>${esc(b.nick)}</td><td>${b.kills}</td><td>${b.deaths}</td><td>${b.dmgDealt}</td><td>${b.dmgTaken}</td><td>${b.healDone}</td></tr>`).join('');
   $('result-tabela').innerHTML =
     `<table><tr><th>Jogador</th><th>Elim.</th><th>Mortes</th><th>Dano</th><th>Sofrido</th><th>Cura</th></tr>${linhas}</table>`;
 }
@@ -1410,6 +1413,14 @@ function desenhar(s) {
     ctx.fillRect(p1[0] + (hx % 100) / 100 * (p3[0] - p1[0]), p1[1] + (hx % 70) / 100 * (p3[1] - p1[1]), 2, 2);
     ctx.fillStyle = 'rgba(220,200,160,0.10)';
     ctx.fillRect(p1[0] + (hy % 100) / 100 * (p3[0] - p1[0]), p1[1] + (hy % 80) / 100 * (p3[1] - p1[1]), 2, 2);
+  }
+  // grade maior a cada 20 m: leitura espacial sem poluir (fina, translúcida)
+  ctx.strokeStyle = 'rgba(210,180,130,0.10)'; ctx.lineWidth = 1;
+  for (let k = 0; k <= 100; k += 20) {
+    const a1 = w2s(k, 0, eu.x, eu.y, W, H), a2 = w2s(k, 100, eu.x, eu.y, W, H);
+    ctx.beginPath(); ctx.moveTo(a1[0], a1[1]); ctx.lineTo(a2[0], a2[1]); ctx.stroke();
+    const b1 = w2s(0, k, eu.x, eu.y, W, H), b2 = w2s(100, k, eu.x, eu.y, W, H);
+    ctx.beginPath(); ctx.moveTo(b1[0], b1[1]); ctx.lineTo(b2[0], b2[1]); ctx.stroke();
   }
   // borda da arena
   const c1 = w2s(0, 0, eu.x, eu.y, W, H), c2 = w2s(100, 0, eu.x, eu.y, W, H),
@@ -1486,6 +1497,10 @@ function desenhar(s) {
   const luz = ctx.createRadialGradient(W / 2, H * 0.35, 40, W / 2, H * 0.35, Math.max(W, H) * 0.75);
   luz.addColorStop(0, 'rgba(255,190,110,0.07)'); luz.addColorStop(1, 'rgba(0,0,0,0.22)');
   ctx.fillStyle = luz; ctx.fillRect(0, 0, W, H);
+  // vinheta leve: profundidade nas bordas sem escurecer o centro legível
+  const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.42, W / 2, H / 2, Math.max(W, H) * 0.75);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.32)');
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
   // wave (se servidor enviar e estiver ativa — sem círculo em PvE/lobby)
   const wave = s.wave || s.zona || null;
   if (wave && wave.r !== undefined && wave.active) {
@@ -1527,8 +1542,18 @@ function desenhar(s) {
     if (sx < -60 || sy < -80 || sx > W + 60 || sy > H + 80) continue;
     const r = 13 * zoom;
     const cor = p.npc === 'monstro' ? '#a33' : p.npc === 'boneco' ? '#4aa8ff' : corTime(p);
+    // sombra + disco de equipe no chão: leitura azul/vermelho intensificada (eu = verde)
     ctx.fillStyle = '#0008';
     ctx.beginPath(); ctx.ellipse(sx, sy + 5 * zoom, r, r / 2.4, 0, 0, 7); ctx.fill();
+    const ehFoe = !p.npc && cor === '#e05252';
+    ctx.fillStyle = corHexA(cor, 0.20);
+    ctx.beginPath(); ctx.ellipse(sx, sy + 4 * zoom, r + 3, (r + 3) / 2.2, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = corHexA(cor, ehFoe ? 0.95 : 0.7); ctx.lineWidth = ehFoe ? 3 : 2;
+    ctx.beginPath(); ctx.ellipse(sx, sy + 4 * zoom, r + 3, (r + 3) / 2.2, 0, 0, 7); ctx.stroke();
+    if (ehFoe) { // inimigo: halo externo p/ destacar no meio da briga
+      ctx.strokeStyle = corHexA(cor, 0.35); ctx.lineWidth = 6 * zoom;
+      ctx.beginPath(); ctx.ellipse(sx, sy + 4 * zoom, r + 7, (r + 7) / 2.2, 0, 0, 7); ctx.stroke();
+    }
     // corpo procedural (L4b §6): humanoide/monstro/boneco reconhecíveis
     desenharCorpo(ctx, sx, sy, r, p, cor);
     // contorno aliado/inimigo + alvo
@@ -1570,6 +1595,13 @@ function desenhar(s) {
     if (prc !== null) {
       ctx.strokeStyle = p.chan ? '#7be495' : '#ffd54f'; ctx.lineWidth = 4 * zoom;
       ctx.beginPath(); ctx.arc(sx, sy - 10 * zoom, r + 9, -Math.PI / 2, -Math.PI / 2 + prc * Math.PI * 2); ctx.stroke();
+      // barra de progresso do cast/canal sob a energia: 0→cheio, mesma fonte do arco
+      const bwC = 44 * zoom, bxC = sx - bwC / 2, byC = sy + 3.5 * zoom;
+      ctx.fillStyle = '#000c'; ctx.fillRect(bxC, byC, bwC, 4 * zoom);
+      ctx.fillStyle = p.chan ? '#7be495' : '#ffd54f';
+      ctx.fillRect(bxC, byC, bwC * prc, 4 * zoom);
+      ctx.strokeStyle = '#ffffff55'; ctx.lineWidth = 1;
+      ctx.strokeRect(bxC, byC, bwC, 4 * zoom);
     }
     // E de 2 usos armado (Layer 2): selo E2! + expiração (L3 §8)
     if (p.eCombo && p.eCombo.armed) {
@@ -1610,6 +1642,28 @@ function desenhar(s) {
       ctx.restore();
     }
   }
+  // impactos de AA/skill e flash de lançamento: anel que expande + faíscas, ~280 ms (some se FPS < 30)
+  if (impactos.length) {
+    const agoraI = (() => { try { return performance.now(); } catch { return 0; } })();
+    impactos = impactos.filter((im) => agoraI - im.t0 < 340);
+    if (!fxOK()) impactos.length = 0;
+    else for (let ii = 0; ii < impactos.length; ii++) {
+      const im = impactos[ii], k = Math.min(1, (agoraI - im.t0) / 280);
+      const [qx, qy] = w2s(im.x, im.y, eu.x, eu.y, W, H);
+      const rr = (6 + 22 * k) * zoom;
+      ctx.strokeStyle = im.cor; ctx.globalAlpha = 1 - k; ctx.lineWidth = (3 - 2 * k) * zoom;
+      ctx.beginPath(); ctx.ellipse(qx, qy, rr, rr / 2.2, 0, 0, 7); ctx.stroke();
+      ctx.lineWidth = 2 * zoom; // 4 faíscas determinísticas (sem Math.random por frame)
+      for (let f = 0; f < 4; f++) {
+        const a = f * 1.7 + ii, r0 = rr * 0.5, r1 = rr * (0.9 + 0.3 * k);
+        ctx.beginPath();
+        ctx.moveTo(qx + Math.cos(a) * r0, qy + Math.sin(a) * r0 / 2.2);
+        ctx.lineTo(qx + Math.cos(a) * r1, qy + Math.sin(a) * r1 / 2.2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
   // indicador de mira por tipo (L6 §7): área real do servidor, vermelho = inválido.
   // Raios de área do servidor (skillParams): ponto/área usam centro no clique.
   const RAIO_AREA = { 'smite': 2.5, 'burning-field': 3, 'ice-shard': 0, 'frost-bomb': 5, 'frost-nova': 3, 'frozen-surge': 1.9, 'flame-blast': 5, 'fire-artillery': 3, 'wall-of-flames': 7, 'pyroblast': 4, 'glacial-obelisk': 6, 'sacred-pulse': 5, 'holy-flash': 5, 'holy-orb': 7, 'freezing-wind': 0, 'fire-wave': 0, 'frost-beam': 4 };
@@ -1623,6 +1677,16 @@ function desenhar(s) {
       if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     }
     ctx.stroke(); ctx.setLineDash([]);
+  };
+  const encherMundo = (cx, cy, rM, cor) => { // preenchimento translúcido da telegrafia (mesmos nºs do traço)
+    ctx.fillStyle = cor;
+    ctx.beginPath();
+    for (let i = 0; i <= 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const [px, py] = w2s(cx + Math.cos(a) * rM, cy + Math.sin(a) * rM, eu.x, eu.y, W, H);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.fill();
   };
   if (mira && eu) {
     const sk = SKILLS[mira.skillId];
@@ -1640,7 +1704,10 @@ function desenhar(s) {
         const raio = RAIO_AREA[mira.skillId] ?? 0;
         if (mwx !== null) {
           mValido = Math.hypot(mwx - eu.x, mwy - eu.y) <= sk.alcance + 0.5;
-          if (raio > 0) circMundo(mwx, mwy, raio, mValido ? '#ffd54f' : '#ff5252', 2);
+          if (raio > 0) {
+            encherMundo(mwx, mwy, raio, mValido ? 'rgba(255,213,79,0.10)' : 'rgba(255,82,82,0.10)');
+            circMundo(mwx, mwy, raio, mValido ? '#ffd54f' : '#ff5252', 2);
+          }
           else { const [mx, my] = w2s(mwx, mwy, eu.x, eu.y, W, H); ctx.strokeStyle = mValido ? '#ffd54f' : '#ff5252'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(mx - 8, my); ctx.lineTo(mx + 8, my); ctx.moveTo(mx, my - 8); ctx.lineTo(mx, my + 8); ctx.stroke(); }
         }
       } else if (sk.alvo === 'direcao') {
@@ -1656,9 +1723,14 @@ function desenhar(s) {
           mValido = ok;
         }
         const cor = mValido ? '#ffd54f' : '#ff5252';
-        for (const sgn of [-1, 1]) {
+        // leque preenchido (mesmo ±30°/alcance das bordas): telegrafia legível do cone
+        const pts = [-1, 1].map((sgn) => {
           const a2 = ang + sgn * (Math.PI / 6);
-          const [qx, qy] = w2s(eu.x + Math.cos(a2) * sk.alcance, eu.y + Math.sin(a2) * sk.alcance, eu.x, eu.y, W, H);
+          return w2s(eu.x + Math.cos(a2) * sk.alcance, eu.y + Math.sin(a2) * sk.alcance, eu.x, eu.y, W, H);
+        });
+        ctx.fillStyle = mValido ? 'rgba(255,213,79,0.10)' : 'rgba(255,82,82,0.10)';
+        ctx.beginPath(); ctx.moveTo(ex, ey - 10 * zoom); ctx.lineTo(pts[0][0], pts[0][1]); ctx.lineTo(pts[1][0], pts[1][1]); ctx.closePath(); ctx.fill();
+        for (const [qx, qy] of pts) {
           ctx.strokeStyle = cor; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
           ctx.beginPath(); ctx.moveTo(ex, ey - 10 * zoom); ctx.lineTo(qx, qy); ctx.stroke(); ctx.setLineDash([]);
         }
@@ -1686,8 +1758,9 @@ function desenhar(s) {
   for (const f of flutuantes) {
     const [fx, fy] = w2s(f.x, f.y, eu.x, eu.y, W, H);
     const k = 1 - (f.ate - agora) / JANELA_NUM;
-    ctx.font = `800 ${17 * zoom}px sans-serif`; // legível a 25%+ de zoom
-    ctx.lineWidth = 4; ctx.strokeStyle = '#000';
+    const grande = Math.abs(f.soma) >= 300; // pancada: número maior, mesma posição/janela
+    ctx.font = `800 ${(grande ? 21 : 17) * zoom}px sans-serif`; // legível a 25%+ de zoom
+    ctx.lineWidth = grande ? 5 : 4; ctx.strokeStyle = '#000';
     ctx.shadowColor = '#000'; ctx.shadowBlur = 6;
     const txtN = numTexto(f);
     const ny = fy - (84 + k * 26) * zoom; // bem acima do nome (−46) p/ não sobrepor rótulos/barras
@@ -1709,6 +1782,31 @@ function desenhar(s) {
 
 /* ---------- L4b §6: personagem procedural próprio (sem assets externos) ---------- */
 const viso = { pos: new Map(), hp: new Map(), flash: new Map() }; // facing + hit-flash por entidade
+
+/* ---------- FX visuais (só game-feel; som continua no AudioX/mute; sem regra) ---------- */
+let fxFps = 60; // FPS real do rAF; partículas/flash desligam abaixo de 30
+(function medirFx() {
+  let ult = 0;
+  const loop = (t) => {
+    if (ult) { const d = t - ult; if (d > 0 && d < 1000) fxFps = fxFps * 0.9 + (1000 / d) * 0.1; }
+    ult = t;
+    requestAnimationFrame(loop);
+  };
+  try { requestAnimationFrame(loop); } catch {}
+})();
+let impactos = []; // anéis de impacto/launch {x,y,t0,cor}; cap 24, some em ~280 ms
+function fxOK() { return fxFps >= 30; }
+function impacto(x, y, cor) {
+  if (!fxOK()) return; // gate de FPS: sem partículas em máquina lenta
+  try { impactos.push({ x, y, t0: performance.now(), cor }); } catch { return; }
+  if (impactos.length > 24) impactos.shift();
+}
+function corHexA(hex, a) { // '#rrggbb' → rgba; cai no tom puro se formato inesperado
+  const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
 function desenharCorpo(c, sx, sy, r, p, cor) {
   const z = zoom, agora = performance.now();
   const morto = !p.alive;
