@@ -48,13 +48,13 @@ interface BoardProps {
 const VIEW_W = 1200;
 const VIEW_H = 860;
 
-const TERRAIN_STYLE: Record<string, { fill: string; ink: string; label: string }> = {
-  forest: { fill: '#2e6b3c', ink: '#1d4a28', label: 'floresta' },
-  pasture: { fill: '#93c25f', ink: '#6f9b43', label: 'pastagem' },
-  fields: { fill: '#e0b63e', ink: '#c1952a', label: 'campos' },
-  hills: { fill: '#bd6a3f', ink: '#99512c', label: 'colinas' },
-  mountains: { fill: '#8d9098', ink: '#6c6f77', label: 'montanhas' },
-  desert: { fill: '#ddc288', ink: '#c0a46a', label: 'deserto' },
+const TERRAIN_STYLE: Record<string, { fill: string; ink: string; label: string; hi: string; lo: string }> = {
+  forest: { fill: '#2e6b3c', ink: '#1d4a28', label: 'floresta', hi: '#3f8a4f', lo: '#204e2b' },
+  pasture: { fill: '#93c25f', ink: '#6f9b43', label: 'pastagem', hi: '#aad47c', lo: '#749c46' },
+  fields: { fill: '#e0b63e', ink: '#c1952a', label: 'campos', hi: '#f0cb62', lo: '#bd9427' },
+  hills: { fill: '#bd6a3f', ink: '#99512c', label: 'colinas', hi: '#d3835a', lo: '#9a5230' },
+  mountains: { fill: '#8d9098', ink: '#6c6f77', label: 'montanhas', hi: '#a8abb3', lo: '#71747c' },
+  desert: { fill: '#ddc288', ink: '#c0a46a', label: 'deserto', hi: '#eed49c', lo: '#c6a76a' },
 };
 
 const PLAYER_FILL: Record<PlayerColor, string> = {
@@ -121,7 +121,9 @@ function Token({ x, y, number }: { x: number; y: number; number: number }) {
   for (let i = 0; i < n; i++) dots.push({ cx: x + start + i * gap, cy: y + 11 });
   return (
     <g pointerEvents="none">
-      <circle cx={x} cy={y} r={14.5} fill="#f3e6c8" stroke="#8a6d3b" strokeWidth={1.4} />
+      {hot && <circle cx={x} cy={y} r={17.5} fill="none" stroke="rgba(255,120,90,0.55)" strokeWidth={2.5} />}
+      <circle cx={x} cy={y} r={14.5} fill="#f7efdb" stroke={hot ? '#b33a2e' : '#8a6d3b'} strokeWidth={hot ? 2 : 1.4} />
+      <circle cx={x} cy={y - 4} r={10} fill="rgba(255,255,255,0.35)" stroke="none" />
       <circle cx={x} cy={y} r={12} fill="none" stroke="#d8bf8a" strokeWidth={0.8} />
       <text
         x={x}
@@ -145,8 +147,11 @@ function SettlementShape({ color }: { color: PlayerColor }) {
   const fill = PLAYER_FILL[color];
   return (
     <g>
-      <path d="M-9,9 L-9,-1 L0,-10 L9,-1 L9,9 Z" fill={fill} stroke="#2a1c10" strokeWidth={1.6} strokeLinejoin="round" />
+      <ellipse cx={0} cy={10} rx={11} ry={3.5} fill="rgba(0,0,0,0.30)" />
+      <path d="M-9,9 L-9,-1 L0,-10 L9,-1 L9,9 Z" fill={fill} stroke="#241408" strokeWidth={1.8} strokeLinejoin="round" />
+      <path d="M-9,-1 L0,-10 L9,-1" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth={1.4} strokeLinejoin="round" />
       <rect x={-3} y={2} width={6} height={7} fill="rgba(42,28,16,0.35)" />
+      <rect x={-3} y={2} width={6} height={2} fill="rgba(255,240,200,0.5)" />
     </g>
   );
 }
@@ -155,9 +160,13 @@ function CityShape({ color }: { color: PlayerColor }) {
   const fill = PLAYER_FILL[color];
   return (
     <g>
-      <path d="M-10,10 L-10,0 L-2,-2 L-2,-10 L4,-13 L10,-10 L10,0 L5,2 L5,10 Z" fill={fill} stroke="#2a1c10" strokeWidth={1.6} strokeLinejoin="round" />
+      <ellipse cx={0} cy={11} rx={12} ry={3.5} fill="rgba(0,0,0,0.30)" />
+      <path d="M-10,10 L-10,0 L-2,-2 L-2,-10 L4,-13 L10,-10 L10,0 L5,2 L5,10 Z" fill={fill} stroke="#241408" strokeWidth={1.8} strokeLinejoin="round" />
+      <path d="M-2,-10 L4,-13 L10,-10" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth={1.4} strokeLinejoin="round" />
       <rect x={-7} y={3} width={4} height={7} fill="rgba(42,28,16,0.35)" />
+      <rect x={-7} y={3} width={4} height={2.4} fill="rgba(255,240,200,0.55)" />
       <rect x={4} y={-7} width={3} height={3} fill="rgba(42,28,16,0.4)" />
+      <rect x={4} y={-7} width={3} height={1.2} fill="rgba(255,240,200,0.6)" />
     </g>
   );
 }
@@ -377,6 +386,16 @@ export default function Board({
           <filter id="robber-shadow" x="-50%" y="-50%" width="200%" height="200%">
             <feDropShadow dx="0" dy="3" stdDeviation="2.5" floodColor="#000" floodOpacity="0.6" />
           </filter>
+          <filter id="hot-glow" x="-60%" y="-60%" width="220%" height="220%">
+            <feDropShadow dx="0" dy="0" stdDeviation="3" floodColor="#ff8a70" floodOpacity="0.8" />
+          </filter>
+          {(Object.keys(TERRAIN_STYLE) as TerrainKind[]).map((t) => (
+            <linearGradient key={`hex-${t}`} id={`hex-${t}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor={TERRAIN_STYLE[t].hi} />
+              <stop offset="0.55" stopColor={TERRAIN_STYLE[t].fill} />
+              <stop offset="1" stopColor={TERRAIN_STYLE[t].lo} />
+            </linearGradient>
+          ))}
         </defs>
 
         {/* mar */}
@@ -396,12 +415,21 @@ export default function Board({
                 <title>{`${st.label} — ${produced ? `produz ${RESOURCE_LABEL[produced]}` : 'não produz recurso'}`}</title>
                 <polygon
                   points={hexPathPoints(h.x, h.y)}
-                  fill={st.fill}
+                  fill={`url(#hex-${h.tile.terrain})`}
                   stroke={st.ink}
                   strokeWidth={3}
                   strokeLinejoin="round"
                 />
                 <polygon points={hexPathPoints(h.x, h.y)} fill={`url(#tex-${h.tile.terrain})`} stroke="none" pointerEvents="none" />
+                <polygon
+                  points={hexPathPoints(h.x, h.y)}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.16)"
+                  strokeWidth={1.2}
+                  strokeLinejoin="round"
+                  pointerEvents="none"
+                  transform={`translate(${h.x} ${h.y}) scale(0.94) translate(${-h.x} ${-h.y})`}
+                />
                 {glows && (
                   <polygon
                     points={hexPathPoints(h.x, h.y)}
@@ -436,10 +464,14 @@ export default function Board({
                 <HexBadge x={h.x} y={h.y} terrain={h.tile.terrain as TerrainKind} />
                 {isRobber && (
                   <g key={`robber-${view.board.robberHexId}`} className="robber-piece" transform={`translate(${h.x} ${h.y + 22})`} pointerEvents="none" filter="url(#robber-shadow)">
-                    <ellipse cx={0} cy={10} rx={12} ry={4.5} fill="rgba(0,0,0,0.35)" />
+                    <ellipse cx={0} cy={10} rx={13} ry={5} fill="rgba(0,0,0,0.35)" />
+                    <ellipse cx={0} cy={-2} rx={14} ry={13} fill="rgba(120,30,20,0.18)" />
                     <path d="M-10 8 Q -12 -8 0 -12 Q 12 -8 10 8 Z" fill="#241a12" stroke="#0d0906" strokeWidth={1.5} />
-                    <circle cx={-3.5} cy={-2} r={1.8} fill="#c0392b" opacity={0.85} />
-                    <circle cx={3.5} cy={-2} r={1.8} fill="#c0392b" opacity={0.85} />
+                    <path d="M-6 -6 Q 0 -10 6 -6" fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth={1.4} />
+                    <g filter="url(#hot-glow)">
+                      <circle cx={-3.5} cy={-2} r={1.8} fill="#ff5a40" opacity={0.95} />
+                      <circle cx={3.5} cy={-2} r={1.8} fill="#ff5a40" opacity={0.95} />
+                    </g>
                   </g>
                 )}
               </g>
