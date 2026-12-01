@@ -39,6 +39,9 @@ interface DropMarker {
   y: number;
   life: number;
   maxLife: number;
+  color: string;
+  label: string;
+  radius: number;
 }
 
 interface Decal {
@@ -192,8 +195,20 @@ export class Effects {
     });
   }
 
-  spawnDropWarning(x: number, y: number): void {
-    this.dropMarkers.push({ x, y, life: 5, maxLife: 5 });
+  spawnDropWarning(
+    x: number,
+    y: number,
+    opts?: { color?: string; label?: string; radius?: number },
+  ): void {
+    this.dropMarkers.push({
+      x,
+      y,
+      life: 5,
+      maxLife: 5,
+      color: opts?.color ?? '#ef6461',
+      label: opts?.label ?? 'DROP',
+      radius: opts?.radius ?? 46,
+    });
   }
 
   getDropMarkers(): { x: number; y: number }[] {
@@ -323,18 +338,21 @@ export class Effects {
       const alpha = Math.max(0, marker.life / marker.maxLife);
       ctx.save();
       ctx.globalAlpha = 0.35 + alpha * 0.45;
-      ctx.strokeStyle = '#ef6461';
+      ctx.strokeStyle = marker.color;
+      ctx.shadowColor = marker.color;
+      ctx.shadowBlur = 10;
       ctx.lineWidth = 3;
       ctx.setLineDash([6, 6]);
       ctx.beginPath();
-      ctx.arc(marker.x, marker.y, 46, 0, Math.PI * 2);
+      ctx.arc(marker.x, marker.y, marker.radius, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = '#ef6461';
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = marker.color;
       ctx.font = '700 13px ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('DROP', marker.x, marker.y - 42);
+      ctx.fillText(marker.label, marker.x, marker.y - marker.radius - 6);
       ctx.restore();
     }
 

@@ -494,6 +494,10 @@ export class Game {
 
       case 'hit': {
         this.effects.spawnHit(event.x, event.y);
+        if (typeof event.targetId === 'string' && event.targetId.startsWith('z_')) {
+          const zid = Number(event.targetId.slice(2));
+          if (Number.isFinite(zid)) this.renderer.markZombieHit(zid, performance.now());
+        }
         if (event.by === this.playerId) {
           this.effects.spawnDamageNumber(event.x, event.y, event.damage);
           this.hitMarkerUntil = performance.now() + 170;
@@ -625,9 +629,18 @@ export class Game {
         );
         break;
 
-      case 'zombieWarning':
-        this.effects.spawnDropWarning(event.x, event.y);
+      case 'zombieWarning': {
+        const style =
+          event.kind === 'colossus'
+            ? { color: '#ff3b30', label: 'COLOSSO', radius: 64 }
+            : event.kind === 'brute'
+              ? { color: '#c084fc', label: 'HORDA', radius: 52 }
+              : event.kind === 'spitter'
+                ? { color: '#b6ff4d', label: 'HORDA', radius: 46 }
+                : { color: '#7ee06a', label: 'HORDA', radius: 46 };
+        this.effects.spawnDropWarning(event.x, event.y, style);
         break;
+      }
 
       case 'bossSpawn':
         this.hud.addSystem(`Chefe na onda ${event.wave}! Foco de fogo!`);

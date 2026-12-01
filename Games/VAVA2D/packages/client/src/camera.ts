@@ -37,6 +37,9 @@ export class Camera {
     }
 
     const smoothing = 1 - Math.exp(-9 * dt);
+    // Deadzone: parado (ou quase), a câmera não micro-corrige — sem jitter.
+    // Só apresentação; física e predição ficam no servidor/predictor.
+    if (Math.hypot(target.x - this.x, target.y - this.y) < 3) return;
     this.x += (target.x - this.x) * smoothing;
     this.y += (target.y - this.y) * smoothing;
   }

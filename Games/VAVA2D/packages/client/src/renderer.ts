@@ -1638,21 +1638,7 @@ export class Renderer {
     ctx.save();
     for (const zombie of frame.zombies ?? []) {
       if (zombie.health <= 0) {
-        const pulse = 0.45 + Math.sin(frame.now * 0.012 + zombie.id) * 0.25;
-        ctx.globalAlpha = pulse;
-        ctx.strokeStyle = this.zombieColor(zombie.kind);
-        ctx.lineWidth = zombie.kind === 'colossus' ? 5 : 3;
-        ctx.setLineDash([8, 6]);
-        ctx.beginPath();
-        ctx.arc(zombie.x, zombie.y, this.zombieRadius(zombie.kind), 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.globalAlpha = pulse * 0.4;
-        ctx.fillStyle = this.zombieColor(zombie.kind);
-        ctx.beginPath();
-        ctx.arc(zombie.x, zombie.y, this.zombieRadius(zombie.kind) * 0.6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = 1;
+        this.drawSpawnPortal(zombie, frame);
         continue;
       }
       const r = this.zombieRadius(zombie.kind);
@@ -1709,8 +1695,109 @@ export class Renderer {
       ctx.arc(zombie.x - r * 0.3, zombie.y - r * 0.15, eye, 0, Math.PI * 2);
       ctx.arc(zombie.x + r * 0.3, zombie.y - r * 0.15, eye, 0, Math.PI * 2);
       ctx.fill();
+      this.drawZombieFlash(zombie, r, frame);
+      this.drawZombieHealth(zombie, r);
     }
     ctx.restore();
+  }
+
+  /** Portal de spawn (telegrafo): anel pulsante + etiqueta; Colosso em destaque. */
+  private drawSpawnPortal(zombie: RenderZombie, frame: RenderFrame): void {
+    const ctx = this.ctx;
+    const color = this.zombieColor(zombie.kind);
+    const r = this.zombieRadius(zombie.kind);
+    const boss = zombie.kind === 'colossus';
+    const pulse = 0.5 + Math.sin(frame.now * 0.012 + zombie.id) * 0.28;
+    // Anel externo fixo (legível mesmo no vale do pulso) + anel pulsante.
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = boss ? 5 : 3;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(zombie.x, zombie.y, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = Math.max(0.15, pulse);
+    ctx.lineWidth = boss ? 3 : 2;
+    ctx.beginPath();
+    ctx.arc(zombie.x, zombie.y, r + (boss ? 10 : 6), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = Math.max(0.1, pulse * 0.4);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(zombie.x, zombie.y, r * 0.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // Etiqueta: Colosso nomeado (antecipação do chefe), demais só "!".
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = boss ? '800 13px ui-monospace, monospace' : '800 14px ui-monospace, monospace';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(8, 10, 6, 0.85)';
+    const label = boss ? 'COLOSSO' : '!';
+    const ly = zombie.y - r - (boss ? 22 : 18);
+    ctx.strokeText(label, zombie.x, ly);
+    ctx.fillStyle = boss ? '#ff6b5e' : color;
+    ctx.fillText(label, zombie.x, ly);
+    ctx.restore();
+  }
+
+  /** Flash branco no corpo ao receber dano (marcado via markZombieHit). */
+  private readonly zombieFlash = new Map<number, number>();
+
+  markZombieHit(id: number, now: number): void {
+    if (this.zombieFlash.size > 400) this.zombieFlash.clear();
+    this.zombieFlash.set(id, now);
+  }
+
+  private drawZombieFlash(zombie: RenderZombie, r: number, frame: RenderFrame): void {
+    const at = this.zombieFlash.get(zombie.id);
+    if (at === undefined) return;
+    const age = frame.now - at;
+    if (age < 0 || age > 140) {
+      if (age > 140) this.zombieFlash.delete(zombie.id);
+      return;
+    }
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalAlpha = (1 - age / 140) * 0.55;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(zombie.x, zombie.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** Barra de vida sobre o zumbi: aparece ao sofrer dano; Colosso sempre. */
+  private drawZombieHealth(zombie: RenderZombie, r: number): void {
+    const max = zombie.maxHealth ?? 0;
+    if (!(max > 0)) return;
+    const damaged = zombie.health < max;
+    if (!damaged && zombie.kind !== 'colossus') return;
+    const frac = Math.max(0, Math.min(1, zombie.health / max));
+    const w = Math.max(34, r * 2);
+    const h = zombie.kind === 'colossus' ? 8 : 6;
+    const x = zombie.x - w / 2;
+    const y = zombie.y - r - (zombie.kind === 'colossus' ? 19 : 14);
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.fillStyle = 'rgba(8, 13, 7, 0.78)';
+    this.barRect(x - 1, y - 1, w + 2, h + 2, 3);
+    ctx.fill();
+    ctx.fillStyle = frac > 0.55 ? '#8ed77e' : frac > 0.28 ? '#f0b45b' : '#f06d62';
+    this.barRect(x, y, Math.max(1, w * frac), h, 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** roundRect com fallback (canvas antigo): nunca quebra o passo de zumbis. */
+  private barRect(x: number, y: number, w: number, h: number, r: number): void {
+    const ctx = this.ctx;
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, w, h, r);
+    else ctx.rect(x, y, w, h);
   }
 
   private drawAcids(frame: RenderFrame): void {

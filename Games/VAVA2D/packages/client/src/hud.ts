@@ -575,19 +575,18 @@ export class Hud {
   }
 
   private updateTimer(snapshot: Snapshot): void {
-    // Horda: topo mostra ONDA N + restantes + reservas + tempo + barra do chefe.
+    // Horda: topo mostra ONDA N + restantes + reservas + tempo; chefe na barra própria.
     if (snapshot.mode === 'horde' && snapshot.horde) {
       const horde = snapshot.horde;
       const run = this.formatRunTime(horde.runTime ?? snapshot.timeLeft);
       const boss = (snapshot.zombies ?? []).find((z) => z.kind === 'colossus' && z.health > 0);
-      const bossTxt = boss
-        ? ` · CHEFE ${boss.health}/${boss.maxHealth ?? boss.health}`
-        : '';
-      this.timer.textContent = `ONDA ${horde.wave} · ${horde.remaining} ZUMBIS · ${horde.reserves} RES · ${run}${bossTxt}`;
+      this.timer.textContent = `ONDA ${horde.wave} · ${horde.remaining} ZUMBIS · ${horde.reserves} RES · ${run}`;
       this.timer.classList.remove('urgent');
+      this.timer.classList.add('horde');
       this.updateBossBar(boss ? { hp: boss.health, max: boss.maxHealth ?? boss.health } : null);
       return;
     }
+    this.timer.classList.remove('horde');
     this.updateBossBar(null);
     if (snapshot.phase === 'ended') {
       this.timer.textContent = 'FIM';
