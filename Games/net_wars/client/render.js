@@ -12,6 +12,32 @@ const KIND_COLORS = {
   propulsion: 0xffcc33, repair: 0x51ff7a, shield: 0x8fe3ff,
 };
 
+// VISUAL: texturas radiais 100% locais (sem assets/CDN, offline preservado).
+// Um glow genérico (propulsor/laser/míssil/lock ◆/power-up/flash) + nebulosas suaves.
+function makeGlowTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const cx = cv.getContext('2d');
+  const g = cx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.25, 'rgba(255,255,255,.85)');
+  g.addColorStop(0.55, 'rgba(255,255,255,.22)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  cx.fillStyle = g;
+  cx.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(cv);
+}
+function makeNebulaTexture(stops) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 256;
+  const cx = cv.getContext('2d');
+  const g = cx.createRadialGradient(128, 128, 10, 128, 128, 128);
+  for (const [o, c] of stops) g.addColorStop(o, c);
+  cx.fillStyle = g;
+  cx.fillRect(0, 0, 256, 256);
+  return new THREE.CanvasTexture(cv);
+}
+
 function makeLabel(text, color = '#fff') {
   const cv = document.createElement('canvas');
   cv.width = 256; cv.height = 56;
@@ -55,18 +81,50 @@ export function createRenderer(getSettings) {
   rim.position.set(-150, -60, -120);
   scene.add(rim);
 
-  // ---- fundo: estrelas ----
+  // ---- fundo: 3 camadas de estrelas (profundidade) + 3 nebulosas suaves ----
+  // Camadas longe/média/perto: tamanho/cor distintos; twinkle sutil no render.
+  // Nebulosas = sprites aditivos opacos baixos, estáticos (baratos, offline).
+  const glowTex = makeGlowTexture();
+  let starMats = [];
   {
-    const g = new THREE.BufferGeometry();
-    const n = 1400;
-    const pos = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      pos[i * 3] = (Math.random() * 2 - 1) * 1400;
-      pos[i * 3 + 1] = (Math.random() * 2 - 1) * 1400;
-      pos[i * 3 + 2] = (Math.random() * 2 - 1) * 1400;
+    const layers = [
+      { n: 900, size: 1.4, tint: ['#8fa3c8', '#9db4ff', '#6f87b8'] },
+      { n: 420, size: 2.2, tint: ['#dfe8ff', '#bfe9ff', '#ffe9b8'] },
+      { n: 130, size: 3.2, tint: ['#ffffff', '#8fe3ff', '#ffd9a0'] },
+    ];
+    layers.forEach((L, li) => {
+      const g = new THREE.BufferGeometry();
+      const pos = new Float32Array(L.n * 3);
+      const col = new Float32Array(L.n * 3);
+      const c = new THREE.Color();
+      for (let i = 0; i < L.n; i++) {
+        pos[i * 3] = (Math.random() * 2 - 1) * 1400;
+        pos[i * 3 + 1] = (Math.random() * 2 - 1) * 1400;
+        pos[i * 3 + 2] = (Math.random() * 2 - 1) * 1400;
+        c.set(L.tint[(Math.random() * L.tint.length) | 0]);
+        col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+      }
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const m = new THREE.PointsMaterial({ size: L.size, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: li === 2 ? 0.95 : 0.8, depthWrite: false });
+      starMats.push(m);
+      const pts = new THREE.Points(g, m);
+      pts.name = 'stars-' + li;
+      scene.add(pts);
+    });
+    const nebs = [
+      { tex: makeNebulaTexture([[0, 'rgba(43,108,255,.55)'], [0.5, 'rgba(26,58,110,.28)'], [1, 'rgba(0,0,0,0)']]), pos: [-650, 220, -820], scale: 950, op: 0.16 },
+      { tex: makeNebulaTexture([[0, 'rgba(180,122,255,.5)'], [0.5, 'rgba(58,26,110,.26)'], [1, 'rgba(0,0,0,0)']]), pos: [720, -160, -680], scale: 720, op: 0.14 },
+      { tex: makeNebulaTexture([[0, 'rgba(68,204,255,.42)'], [0.5, 'rgba(20,90,110,.22)'], [1, 'rgba(0,0,0,0)']]), pos: [80, 340, 820], scale: 800, op: 0.12 },
+    ];
+    for (const nb of nebs) {
+      const sm = new THREE.SpriteMaterial({ map: nb.tex, transparent: true, opacity: nb.op, depthWrite: false, blending: THREE.AdditiveBlending });
+      const sp = new THREE.Sprite(sm);
+      sp.position.set(...nb.pos);
+      sp.scale.set(nb.scale, nb.scale, 1);
+      sp.name = 'nebula';
+      scene.add(sp);
     }
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0x9db4ff, size: 1.6, sizeAttenuation: false })));
   }
 
   // colisores p/ câmera: esferas do servidor (mesma fonte da colisão real);
@@ -179,12 +237,18 @@ export function createRenderer(getSettings) {
   }
 
   // ---- power-ups: 6 posições fixas (POWERUP_SPOTS), estilo pelo snapshot ----
+  // VISUAL: halo aditivo da cor do tipo (legível de longe, barato: 6 sprites).
   const powMeshes = new Map();
   for (const p of POWERUP_SPOTS) {
+    const col = KIND_COLORS[p.type] ?? 0xffffff;
     const m = new THREE.Mesh(new THREE.OctahedronGeometry(2.2),
-      new THREE.MeshBasicMaterial({ color: KIND_COLORS[p.type] ?? 0xffffff, transparent: true, opacity: 0.9 }));
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9 }));
     m.position.set(p.x, p.y, p.z);
-    m.userData = { type: p.type, phase: Math.random() * 6 };
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: col, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.scale.set(9, 9, 1);
+    glow.position.set(p.x, p.y, p.z);
+    arena.add(glow);
+    m.userData = { type: p.type, phase: Math.random() * 6, glow };
     arena.add(m);
     powMeshes.set(p.type, m);
   }
@@ -195,7 +259,7 @@ export function createRenderer(getSettings) {
     const g = new THREE.Group();
     let color = '#44ccff';
     try { color = new THREE.Color(colorHex || '#44ccff').getStyle(); } catch {}
-    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.55 });
+    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.38, metalness: 0.62, emissive: new THREE.Color(colorHex || '#44ccff'), emissiveIntensity: 0.12 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x1a2138, roughness: 0.6, metalness: 0.5 });
     const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.3, 3.6), mat);
     const nose = new THREE.Mesh(new THREE.ConeGeometry(0.72, 1.7, 4), mat);
@@ -214,6 +278,18 @@ export function createRenderer(getSettings) {
     const fL = new THREE.Mesh(new THREE.ConeGeometry(0.42, 2.2, 8), flameMat);
     fL.rotation.x = Math.PI / 2; fL.position.set(-0.55, 0, 2.8);
     const fR = fL.clone(); fR.position.x = 0.55;
+    // VISUAL: brilho do propulsor (sprite aditivo) + luzes de navegação.
+    const engGlowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0x66d9ff, transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending });
+    const engL = new THREE.Sprite(engGlowMat.clone());
+    engL.scale.set(2.6, 2.6, 1); engL.position.set(-0.55, 0, 3.2);
+    const engR = new THREE.Sprite(engGlowMat.clone());
+    engR.scale.set(2.6, 2.6, 1); engR.position.set(0.55, 0, 3.2);
+    const navL = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6),
+      new THREE.MeshBasicMaterial({ color: 0xff4d6d }));
+    navL.position.set(-2.3, 0.75, 0.9);
+    const navR = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6),
+      new THREE.MeshBasicMaterial({ color: 0x51ff7a }));
+    navR.position.set(2.3, 0.75, 0.9);
     // escudo: bolha visível quando shield>0 ou logo após acerto
     const shield = new THREE.Mesh(new THREE.SphereGeometry(3.4, 14, 10),
       new THREE.MeshBasicMaterial({ color: 0x44ccff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
@@ -223,15 +299,18 @@ export function createRenderer(getSettings) {
     teamRing.rotation.x = Math.PI / 2;
     teamRing.position.y = -1.6;
     teamRing.visible = false;
-    g.add(body, nose, cockpit, wing, tipL, tipR, fin, fL, fR, shield, teamRing);
-    g.userData = { fL, fR, flameMat, shield, teamRing, hitT: -10 };
+    g.add(body, nose, cockpit, wing, tipL, tipR, fin, fL, fR, engL, engR, navL, navR, shield, teamRing);
+    g.userData = { fL, fR, flameMat, engL, engR, shield, teamRing, hitT: -10 };
     return g;
   }
 
   // ---- projéteis ----
+  // VISUAL: laser = núcleo branco + halo avermelhado aditivo (legível no fundo novo).
   const lasers = new Map();
   const laserGeo = new THREE.CylinderGeometry(0.22, 0.22, 7, 6);
   laserGeo.rotateX(Math.PI / 2);
+  const laserCoreGeo = new THREE.CylinderGeometry(0.1, 0.1, 7.4, 5);
+  laserCoreGeo.rotateX(Math.PI / 2);
   const missiles = new Map();
   const missilePrev = new Map(); // id -> {x,y,z} p/ orientar pelo deslocamento
 
@@ -241,24 +320,47 @@ export function createRenderer(getSettings) {
   // bloqueado = ◆ forte na superfície; vazio = ◆ fraco no ponto máximo;
   // muito-perto = ◆ dim pequeno a AIM_MIN_DIST (fisicamente inalcançável,
   // sem blob). Vale nas 2 câmeras.
-  const gunMark = new THREE.Mesh(new THREE.OctahedronGeometry(1.1),
+  // VISUAL: núcleo octa + halo aditivo (legível contra nebulosa/asteroide).
+  const gunMark = new THREE.Group();
+  const gunCore = new THREE.Mesh(new THREE.OctahedronGeometry(1.1),
     new THREE.MeshBasicMaterial({ color: 0xffcc33, transparent: true, opacity: 0.35, depthTest: false }));
+  const gunGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffcc33, transparent: true, opacity: 0.35, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }));
+  gunGlow.scale.set(5, 5, 1);
+  gunMark.add(gunCore, gunGlow);
   gunMark.visible = false;
   gunMark.renderOrder = 5;
   scene.add(gunMark);
 
-  // ---- efeitos: pool de explosões ----
+  // VISUAL: anel de lock-on sobre o alvo atual (só display; alvo via setLock()).
+  const lockRing = new THREE.Group();
+  const lockTorus = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.22, 8, 32),
+    new THREE.MeshBasicMaterial({ color: 0xffcc33, transparent: true, opacity: 0.9, depthTest: false }));
+  const lockGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffcc33, transparent: true, opacity: 0.5, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }));
+  lockGlow.scale.set(9, 9, 1);
+  lockRing.add(lockTorus, lockGlow);
+  lockRing.visible = false;
+  lockRing.renderOrder = 6;
+  scene.add(lockRing);
+  let lockId = null;
+
+  // ---- efeitos: pool de explosões (bola + anel + clarão + faíscas) ----
   const booms = [];
   for (let i = 0; i < 10; i++) {
     const grp = new THREE.Group();
     const ball = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10),
-      new THREE.MeshBasicMaterial({ color: 0xffaa33, transparent: true, opacity: 0 }));
+      new THREE.MeshBasicMaterial({ color: 0xffaa33, transparent: true, opacity: 0, depthWrite: false }));
     const ringM = new THREE.Mesh(new THREE.TorusGeometry(1, 0.3, 8, 24),
-      new THREE.MeshBasicMaterial({ color: 0xff6644, transparent: true, opacity: 0 }));
-    grp.add(ball, ringM);
+      new THREE.MeshBasicMaterial({ color: 0xff6644, transparent: true, opacity: 0, depthWrite: false }));
+    const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    flash.scale.set(14, 14, 1);
+    const sparkGeo = new THREE.BufferGeometry();
+    sparkGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(14 * 3), 3));
+    const sparks = new THREE.Points(sparkGeo, new THREE.PointsMaterial({ color: 0xffcc88, size: 1.6, sizeAttenuation: true, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    sparks.userData.vel = new Float32Array(14 * 3);
+    grp.add(ball, ringM, flash, sparks);
     grp.visible = false;
     scene.add(grp);
-    booms.push({ grp, ball, ringM, t: 99 });
+    booms.push({ grp, ball, ringM, flash, sparks, t: 99 });
   }
   let boomIdx = 0;
   // POLISH: shake leve p/ explosões — decai rápido, some com reduceFx.
@@ -271,6 +373,22 @@ export function createRenderer(getSettings) {
     b.grp.visible = true;
     b.t = 0; b.big = big;
     b.ball.material.color.setHex(color);
+    b.ringM.material.color.setHex(color);
+    b.flash.material.color.setHex(color);
+    // VISUAL: faíscas em direções aleatórias (só display; some com reduceFx).
+    if (!getSettings().reduceFx) {
+      const p = b.sparks.geometry.attributes.position.array;
+      const v = b.sparks.userData.vel;
+      for (let i = 0; i < 14; i++) {
+        p[i * 3] = 0; p[i * 3 + 1] = 0; p[i * 3 + 2] = 0;
+        const th = Math.random() * Math.PI * 2, ph = Math.acos(Math.random() * 2 - 1);
+        const sp = (18 + Math.random() * 30) * big;
+        v[i * 3] = Math.sin(ph) * Math.cos(th) * sp;
+        v[i * 3 + 1] = Math.cos(ph) * sp;
+        v[i * 3 + 2] = Math.sin(ph) * Math.sin(th) * sp;
+      }
+      b.sparks.geometry.attributes.position.needsUpdate = true;
+    }
     // POLISH: explosão grande perto da câmera dá um solavanco leve (cai c/ distância).
     if (big >= 1 && !getSettings().reduceFx) {
       const d = camera.position.distanceTo(b.grp.position);
@@ -318,6 +436,8 @@ export function createRenderer(getSettings) {
     },
     explode,
     addShake, // POLISH: solavanco manual (abate/morte própria) — respeita reduceFx.
+    // VISUAL: define alvo do anel de lock (só display; main.js passa o id do lock).
+    setLock(id) { lockId = id || null; },
     flashShip(id) {
       const e = ships.get(id);
       if (e) e.mesh.userData.hitT = performance.now() / 1000;
@@ -362,11 +482,17 @@ export function createRenderer(getSettings) {
       const lyaw = local ? local.yaw : null;
 
       const holo = arena.getObjectByName('holo-ring');
-      if (holo) holo.rotation.z += dt * 0.3;
+      if (holo) holo.rotation.z += dt * (reduceFx ? 0.08 : 0.3);
       const core = arena.getObjectByName('arena-core');
       if (core) { const s = 1 + Math.sin(t * 2.2) * 0.15; core.scale.set(s, s, s); }
       const sc = arena.getObjectByName('station-core');
       if (sc) { const s = 1 + Math.sin(t * 3) * 0.08; sc.scale.set(s, s, s); }
+      // VISUAL: cintilação sutil das estrelas (some com reduceFx).
+      if (!reduceFx) {
+        for (let i = 0; i < starMats.length; i++) {
+          starMats[i].opacity = (i === 2 ? 0.95 : 0.8) + Math.sin(t * 1.7 + i * 2.1) * 0.08;
+        }
+      }
 
       // power-ups reais: pulsa quando ativo, fantasma apagado em respawn
       for (const p of snap.powerups || []) {
@@ -375,9 +501,16 @@ export function createRenderer(getSettings) {
         m.visible = true;
         m.material.opacity = p.active ? 0.9 : 0.15;
         m.scale.setScalar(p.active ? 1 : 0.6);
+        const gl = m.userData.glow;
+        if (gl) {
+          gl.visible = true;
+          gl.material.opacity = p.active ? (reduceFx ? 0.35 : 0.4 + Math.sin(t * 3 + m.userData.phase) * 0.12) : 0.06;
+          gl.position.copy(m.position);
+        }
         if (p.active) {
-          m.rotation.y += dt * 2;
+          m.rotation.y += dt * (reduceFx ? 0.6 : 2);
           m.position.y += Math.sin(t * 2 + m.userData.phase) * dt * 2;
+          if (gl) gl.position.copy(m.position);
         }
       }
 
@@ -431,11 +564,21 @@ export function createRenderer(getSettings) {
         const vroll = (s.id === myId && lyaw !== null && local.roll !== undefined) ? local.roll : (s.roll || 0);
         mesh.rotation.set(vpitch, vyaw, vroll);
         const u = mesh.userData;
-        // propulsor reage ao boost real (servidor é autoridade)
+        // VISUAL: propulsor reage ao boost real (servidor é autoridade).
+        // Chama + halo aditivo com flicker; boost = âmbar quente, cruzeiro = ciano.
         const boosting = (s.boost ?? 100) < 99.5;
         const fs = (0.55 + (boosting ? 1.9 : 0.25)) * (reduceFx ? 0.7 : 1);
         u.fL.scale.set(1, fs, 1); u.fR.scale.set(1, fs, 1);
-        u.flameMat.color.setHex(boosting ? 0xffcc44 : 0x66d9ff);
+        const flick = reduceFx ? 1 : 1 + Math.sin(t * 31 + (s.id ? s.id.length : 0)) * 0.12;
+        const engCol = boosting ? 0xffcc44 : 0x66d9ff;
+        u.flameMat.color.setHex(engCol);
+        u.engL.material.color.setHex(engCol);
+        u.engR.material.color.setHex(engCol);
+        const engS = (boosting ? 3.6 : 2.2) * flick * (reduceFx ? 0.7 : 1);
+        u.engL.scale.set(engS, engS, 1);
+        u.engR.scale.set(engS, engS, 1);
+        u.engL.material.opacity = boosting ? 0.9 : 0.6;
+        u.engR.material.opacity = boosting ? 0.9 : 0.6;
         const shieldOn = (s.shield || 0) > 0 || (t - u.hitT < 0.6);
         // POLISH: acerto pisca a bolha mais forte que o escudo passivo (feedback de hit).
         const justHit = (t - u.hitT < 0.6);
@@ -455,14 +598,19 @@ export function createRenderer(getSettings) {
         if (!seen.has(id)) { scene.remove(e.mesh); ships.delete(id); }
       }
 
-      // lasers: bastão brilhante orientado pela direção (leitura prioritária)
+      // lasers: núcleo branco + halo (leitura no fundo novo, mesma física)
       const lseen = new Set();
       for (const l of snap.lasers || []) {
         lseen.add(l.id);
         let m = lasers.get(l.id);
         if (!m) {
-          m = new THREE.Mesh(laserGeo, new THREE.MeshBasicMaterial({ color: 0xff5040 }));
-          scene.add(m);
+          const grp = new THREE.Group();
+          const halo = new THREE.Mesh(laserGeo, new THREE.MeshBasicMaterial({ color: 0xff5040, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false }));
+          const coreM = new THREE.Mesh(laserCoreGeo, new THREE.MeshBasicMaterial({ color: 0xfff2e8 }));
+          grp.add(halo, coreM);
+          grp.userData = { halo, coreM };
+          scene.add(grp);
+          m = grp;
           lasers.set(l.id, m);
         }
         m.position.set(l.x, l.y, l.z);
@@ -470,20 +618,30 @@ export function createRenderer(getSettings) {
         m.quaternion.setFromUnitVectors(Z_AXIS, tmpV);
         const pulse = reduceFx ? 1 : 1 + Math.sin(t * 30) * 0.15;
         m.scale.set(pulse, pulse, 1);
+        m.userData.halo.material.opacity = reduceFx ? 0.6 : 0.65 + Math.sin(t * 30) * 0.12;
       }
       for (const [id, m] of lasers) {
         if (!lseen.has(id)) { scene.remove(m); lasers.delete(id); }
       }
 
-      // mísseis reais: cone âmbar distinto; orienta pelo deslocamento (snapshot não traz dir)
+      // mísseis: cone âmbar + rastro incandescente + baliza pulsante
       const mseen = new Set();
       for (const mm of snap.missiles || []) {
         mseen.add(mm.id);
         let m = missiles.get(mm.id);
         if (!m) {
-          m = new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.8, 6),
+          const grp = new THREE.Group();
+          const bodyM = new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.8, 6),
             new THREE.MeshBasicMaterial({ color: 0xffcc33 }));
-          scene.add(m);
+          const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffaa33, transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending }));
+          glow.scale.set(5, 5, 1);
+          const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.22, 6, 6),
+            new THREE.MeshBasicMaterial({ color: 0xffffff }));
+          beacon.position.y = -1.2;
+          grp.add(bodyM, glow, beacon);
+          grp.userData = { bodyM, glow, beacon };
+          scene.add(grp);
+          m = grp;
           missiles.set(mm.id, m);
         }
         const prev = missilePrev.get(mm.id);
@@ -494,13 +652,16 @@ export function createRenderer(getSettings) {
         } else {
           m.rotation.z += dt * 9;
         }
+        // baliza pisca (some com reduceFx: acesa fixa)
+        m.userData.beacon.material.color.setHex(reduceFx ? 0xffffff : (Math.sin(t * 18) > 0 ? 0xffffff : 0xff5544));
+        m.userData.glow.material.opacity = reduceFx ? 0.5 : 0.65 + Math.sin(t * 24) * 0.15;
         missilePrev.set(mm.id, { x: mm.x, y: mm.y, z: mm.z });
       }
       for (const [id, m] of missiles) {
         if (!mseen.has(id)) { scene.remove(m); missiles.delete(id); missilePrev.delete(id); }
       }
 
-      // explosões curtas (~0.6s)
+      // explosões curtas (~0.6s): bola + anel + clarão + faíscas
       for (const b of booms) {
         if (!b.grp.visible) continue;
         b.t += dt;
@@ -512,6 +673,21 @@ export function createRenderer(getSettings) {
         b.ringM.scale.setScalar(1 + k * 13 * big);
         b.ringM.material.opacity = 0.7 * (1 - k);
         b.ringM.lookAt(camera.position);
+        b.flash.material.opacity = reduceFx ? 0 : 0.9 * (1 - k);
+        b.flash.scale.set(14 * big * (1 - k * 0.5), 14 * big * (1 - k * 0.5), 1);
+        if (!reduceFx) {
+          const p = b.sparks.geometry.attributes.position.array;
+          const v = b.sparks.userData.vel;
+          for (let i = 0; i < 14; i++) {
+            p[i * 3] += v[i * 3] * dt;
+            p[i * 3 + 1] += v[i * 3 + 1] * dt;
+            p[i * 3 + 2] += v[i * 3 + 2] * dt;
+          }
+          b.sparks.geometry.attributes.position.needsUpdate = true;
+          b.sparks.material.opacity = 0.9 * (1 - k);
+        } else {
+          b.sparks.material.opacity = 0;
+        }
       }
 
       // ---- marca arma ◆ + stash ○/◆ p/ window.__nw.aim (Lane N publica) ----
@@ -527,8 +703,14 @@ export function createRenderer(getSettings) {
         const g = gunSolution({ x: ox, y: oy, z: oz }, local.yaw, local.pitch, colliders);
         gunMark.position.set(g.point.x, g.point.y, g.point.z);
         gunMark.visible = true;
-        gunMark.material.opacity = !g.blocked ? 0.3 : (g.near ? 0.55 : 0.95);
-        gunMark.rotation.y += dt * 3;
+        // VISUAL: cor por estado — vazio ciano fraco, bloqueado âmbar forte, perto dim.
+        const gOp = !g.blocked ? 0.3 : (g.near ? 0.55 : 0.95);
+        const gCol = !g.blocked ? 0x44ccff : 0xffcc33;
+        gunCore.material.color.setHex(gCol);
+        gunCore.material.opacity = gOp;
+        gunGlow.material.color.setHex(gCol);
+        gunGlow.material.opacity = gOp * 0.55;
+        gunCore.rotation.y += dt * (reduceFx ? 0.8 : 3);
         gunMark.scale.setScalar(g.near ? 0.6 : (!g.blocked ? 0.7 : 1));
         const gp = projectToScreen(g.point.x, g.point.y, g.point.z);
         const gc = clampAim(gp.x, gp.y, gp.behind, innerWidth, innerHeight);
@@ -543,6 +725,25 @@ export function createRenderer(getSettings) {
         };
       } else {
         gunMark.visible = false;
+      }
+      // VISUAL: anel de lock-on sobre a nave travada (só display; alvo via setLock()).
+      // Gira olhando p/ câmera, pulsa âmbar; some com reduceFx (fixo) ou sem alvo.
+      if (lockId) {
+        const le = ships.get(lockId);
+        const lp = (snap.ships || []).find((s) => s.id === lockId);
+        if (le && lp && le.mesh.visible) {
+          lockRing.visible = true;
+          lockRing.position.copy(le.mesh.position);
+          lockRing.lookAt(camera.position);
+          lockRing.rotation.z += dt * (reduceFx ? 0.4 : 1.6);
+          const ls = reduceFx ? 1 : 1 + Math.sin(t * 6) * 0.08;
+          lockRing.scale.setScalar(ls);
+          lockTorus.material.opacity = reduceFx ? 0.8 : 0.7 + Math.sin(t * 6) * 0.2;
+        } else {
+          lockRing.visible = false;
+        }
+      } else {
+        lockRing.visible = false;
       }
 
       // ---- câmera ----

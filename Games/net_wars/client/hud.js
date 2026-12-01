@@ -61,20 +61,29 @@ export function createHud(audio) {
     return scores.players || scores;
   }
 
+  const reduceMotion = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } })();
   function drawRadar(items) {
     const W = el.radar.width, H = el.radar.height;
     const cx = W / 2, cy = H / 2;
     rctx.clearRect(0, 0, W, H);
-    rctx.strokeStyle = 'rgba(120,180,255,.25)';
+    // VISUAL: anéis com brilho neon + cruz central legível (mesma geometria).
+    rctx.save();
+    rctx.strokeStyle = 'rgba(68,204,255,.45)';
+    rctx.lineWidth = 1.2;
+    rctx.shadowColor = 'rgba(68,204,255,.6)';
+    rctx.shadowBlur = 6;
     rctx.beginPath(); rctx.arc(cx, cy, W * 0.48, 0, 7); rctx.stroke();
     rctx.beginPath(); rctx.arc(cx, cy, W * 0.24, 0, 7); rctx.stroke();
+    rctx.restore();
     // centro = você (sem ponto, como no original) + linha branca de direção
     // de voo: p/ frente neste radar é +y (contatos à frente aparecem abaixo).
-    rctx.strokeStyle = 'rgba(240,248,255,.9)';
-    rctx.lineWidth = 1;
-    rctx.beginPath(); rctx.moveTo(cx - 4, cy); rctx.lineTo(cx + 4, cy); rctx.stroke();
+    rctx.strokeStyle = 'rgba(240,248,255,.95)';
+    rctx.lineWidth = 1.5;
+    rctx.beginPath(); rctx.moveTo(cx - 5, cy); rctx.lineTo(cx + 5, cy); rctx.stroke();
     rctx.beginPath(); rctx.moveTo(cx, cy); rctx.lineTo(cx, cy + 14); rctx.stroke();
     const R = W * 0.46, RANGE = 220;
+    const blink = !reduceMotion && (Math.floor(performance.now() / 350) % 2 === 0);
+    rctx.save();
     for (const it of items.slice(0, 40)) {
       let px = (it.x / RANGE) * R;
       let pz = (it.z / RANGE) * R;
@@ -84,24 +93,33 @@ export function createHud(audio) {
       if (it.kind === 'foe') rctx.fillStyle = '#ff5d73';
       else if (it.kind === 'ally') rctx.fillStyle = '#51ff7a';
       else if (it.kind === 'missile') rctx.fillStyle = '#ffcc33';
-      else if (it.kind === 'incoming') rctx.fillStyle = '#ff2200';
-      else if (it.kind === 'pickup') rctx.fillStyle = '#b47aff';
-      else rctx.fillStyle = 'rgba(255,120,90,.8)';
-      const sz = it.kind === 'shot' ? 1.6 : it.kind === 'incoming' ? 4 : 3;
+      else if (it.kind === 'incoming') rctx.fillStyle = blink ? '#ff2200' : '#ffb3c0';
+      else if (it.kind === 'pickup') rctx.fillStyle = '#c9a6ff';
+      else rctx.fillStyle = 'rgba(255,120,90,.85)';
+      // VISUAL: halo nos contatos importantes (inimigo/entrante/bônus).
+      if (it.kind === 'foe' || it.kind === 'incoming' || it.kind === 'pickup') {
+        rctx.shadowColor = rctx.fillStyle;
+        rctx.shadowBlur = it.kind === 'incoming' ? 10 : 6;
+      } else {
+        rctx.shadowBlur = 0;
+      }
+      const sz = it.kind === 'shot' ? 1.8 : it.kind === 'incoming' ? (blink ? 4.5 : 3.5) : 3;
       rctx.beginPath(); rctx.arc(sx, sy, sz, 0, 7); rctx.fill();
+      rctx.shadowBlur = 0;
       if (it.up !== 0 && it.kind !== 'shot') {
         // haste vertical do original (base = x,y na grade, altura = eixo):
         // aqui o radar só recebe ternário (acima/abaixo de ±8m), então haste
         // de comprimento fixo — shortcut: passar dy contínuo p/ haste ∝ altura.
         const tip = sy + (it.up > 0 ? -10 : 10);
-        rctx.strokeStyle = 'rgba(200,230,255,.9)';
-        rctx.lineWidth = 1;
+        rctx.strokeStyle = 'rgba(200,230,255,.95)';
+        rctx.lineWidth = 1.2;
         rctx.beginPath(); rctx.moveTo(sx, sy); rctx.lineTo(sx, tip); rctx.stroke();
-        rctx.fillStyle = 'rgba(200,230,255,.9)';
-        rctx.font = '9px system-ui';
+        rctx.fillStyle = 'rgba(230,242,255,.98)';
+        rctx.font = 'bold 9px system-ui, sans-serif';
         rctx.fillText(it.up > 0 ? '▲' : '▼', sx - 4, tip + (it.up > 0 ? -2 : 10));
       }
     }
+    rctx.restore();
   }
 
   function drawOffscreen(items) {
@@ -111,7 +129,9 @@ export function createHud(audio) {
       d.className = `os-arrow ${it.cls}${it.above ? ' above' : it.below ? ' below' : ''}`;
       d.style.left = `${it.x}px`;
       d.style.top = `${it.y}px`;
+      // VISUAL: símbolo com etiqueta ▲/▼ de altura (mesma regra do radar).
       d.textContent = it.above ? '▲' : it.below ? '▼' : '◆';
+      d.setAttribute('aria-hidden', 'true');
       el.offscreen.appendChild(d);
     }
   }

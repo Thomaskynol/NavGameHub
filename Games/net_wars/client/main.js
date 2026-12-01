@@ -255,6 +255,7 @@ function extraLive() {
   const s = me();
   // lock informativo (mesma regra do servidor: 12°, 140m, sem aliados, COM LOS) — sem assistência
   let lock = 'none';
+  let lockId = null;
   if (s && latest && s.alive !== false) {
     const f = forwardOf(s);
     let best = MISSILE_LOCK_COS;
@@ -270,12 +271,17 @@ function extraLive() {
       // LOTE C bug7: mesmos colisores do servidor (shared/physics.js) — sem ◉ LOCK através de rocha
       if (losBlocked(s.x, s.y, s.z, o.x, o.y, o.z)) continue;
       best = dot;
+      lockId = o.id;
     }
     lock = best > MISSILE_LOCK_COS ? 'on' : 'none';
+    if (lock !== 'on') lockId = null;
     if (lock === 'on' && !extra._wasLock) audio.lockOn();
     extra._wasLock = lock === 'on';
   }
   extra.lock = lock;
+  extra.lockId = lockId;
+  // VISUAL: anel 3D sobre o alvo travado (só display; física/contrato intactos).
+  try { renderer?.setLock?.(lockId); } catch {}
   // LOTE C bug6: boost/míssil são autoridade do snapshot (sem relógio local sob lag).
   extra.boost = s ? (s.boost ?? BOOST_MAX) / BOOST_MAX : 1;
   extra.missileCd = Math.max(0, s?.missileCdS ?? 0);
