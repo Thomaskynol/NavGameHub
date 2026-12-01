@@ -489,8 +489,10 @@ function activeDone(m, room) {
   return [...m.players.values()].filter((p) => !p.left).every((id) => room.returned.has(id.id));
 }
 
-// Loop autoritativo 20Hz; broadcast ~10Hz.
-let tickN = 0;
+// Loop autoritativo 20Hz; broadcast ~10Hz POR SALA (contador por sala:
+// tickN global dividia a paridade entre salas e, com N par tickando, as
+// salas em posicao impar nunca faziam broadcast periodico — t congelado
+// no cliente sem erro no servidor).
 setInterval(() => {
   for (const [code, room] of rooms) {
     const m = room.match;
@@ -536,8 +538,8 @@ setInterval(() => {
     const before = m.state;
     sim.tick(m, 50);
     if (before === 'ended' && m.state === 'lobby') room.returned.clear();
-    tickN += 1;
-    if (tickN % 2 === 0 || m.state !== before) broadcast(room);
+    room.tickN = (room.tickN | 0) + 1;
+    if (room.tickN % 2 === 0 || m.state !== before) broadcast(room);
   }
 }, 50);
 

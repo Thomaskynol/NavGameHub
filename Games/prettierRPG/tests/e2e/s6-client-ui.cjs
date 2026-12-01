@@ -193,7 +193,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const s = g.snap, me = s.players.find((p) => p.id === g.myId);
     const v = s.players.find((p) => p.nick === 'UI-Vitima');
     if (!me || !v) return null;
-    return { mx: me.x, my: me.y, vx: v.x, vy: v.y, vhp: v.hp, vmax: v.maxHp, valv: !!v.alive, cdw: (me.cd || {}).w || 0, vid: v.id, t: s.time };
+    return { mx: me.x, my: me.y, vx: v.x, vy: v.y, vhp: v.hp, vmax: v.maxHp, valv: !!v.alive, cdw: (me.cd || {}).w || 0, vid: v.id, t: s.time, casting: !!(me.cast || me.chan) };
   });
   let finSt = null;
   const tFin0 = Date.now();
@@ -211,10 +211,24 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(350);
   }
   check('vítima enfraquecida (~4,5%) sem matar', !!finSt && finSt.vhp > 0 && finSt.vhp <= 0.045 * finSt.vmax + 1, finSt ? `${finSt.vhp}/${finSt.vmax}` : 'sem snapshot');
-  // sem DoT pendente: hp parado por 1,5s; auto-down via E bloodthirsty (15% > 6%)
-  await sleep(1500);
-  const preE = await finSnap();
-  check('vítima estável sem DoT antes do E', !!preE && preE.valv && preE.vhp > 0 && Math.abs(preE.vhp - finSt.vhp) < 1, JSON.stringify(preE && { vhp: preE.vhp, vmax: preE.vmax }));
+  // sem DoT pendente e sem cast em voo: deadly-chop conclui 0,4s DEPOIS do envio
+  // (502 bruto mata a vítima fraca e anula o down: PvP mata direto). Drena até
+  // hp parado em 3 leituras seguidas + browser sem cast/canal, só então o E.
+  let preE = null;
+  {
+    let calm = 0, lastH = -1;
+    const tDr0 = Date.now();
+    while (Date.now() - tDr0 < 60000) {
+      const st = await finSnap();
+      if (!st) { await sleep(400); continue; }
+      if (st.valv && !st.casting && st.vhp > 0 && st.vhp === lastH) calm += 1;
+      else { calm = (st.valv && !st.casting && st.vhp > 0) ? 1 : 0; }
+      lastH = st ? st.vhp : -1;
+      if (calm >= 3 && st.vhp <= 0.045 * st.vmax + 1) { preE = st; break; }
+      await sleep(1500);
+    }
+  }
+  check('vítima estável sem DoT/cast antes do E', !!preE && preE.valv && preE.vhp > 0 && Math.abs(preE.vhp - finSt.vhp) < 1, JSON.stringify(preE && { vhp: preE.vhp, vmax: preE.vmax }));
   const e0 = V.errors.length;
   V.send({ type: 'skill', slot: 'E' });
   await sleep(1000);
@@ -224,19 +238,29 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // um buff lento ainda válido (toggle). Só reenvia após a janela expirar no
   // jogo (6s+slack) com hp parado — antes disso, tick novo renova a espera.
   let T0 = (await finSnap())?.t ?? null;
-  let caiu = null, tentE = 1;
+  let caiu = null, tentE = 1, lastET = T0;
   let lastHp = preE ? preE.vhp : null;
+  let lastT = T0, frozenT = 0; // guarda: t congelado = loop saturado/travado
   const tKn0 = Date.now();
   while (Date.now() - tKn0 < 150000) {
     try { const m = await V.waitFor(() => { const x = V.me(); return x && x.knocked ? true : null; }, 3000); if (m) { caiu = m; break; } } catch { /* segue sondando */ }
     const st = await finSnap();
     if (!st) continue;
-    if (lastHp !== null && st.vhp < lastHp - 1) { lastHp = st.vhp; T0 = st.t ?? T0; continue; } // ticks arrepiando: buff válido, sem reenvio
-    if (T0 !== null && st.t !== null && st.t - T0 > 6500 && tentE < 3) {
+    if (lastHp !== null && st.vhp < lastHp - 1) { lastHp = st.vhp; T0 = st.t ?? T0; lastT = st.t ?? lastT; frozenT = 0; continue; } // ticks arrepiando: buff válido, sem reenvio
+    // guarda: st.t congelado por 4 polls seguidos (~12s parede: cada poll ~3s
+    // no waitFor acima) = jogo não avança; aborta com DIAG em vez de 150s.
+    if (st.t !== null && st.t !== undefined) {
+      if (st.t === lastT) frozenT++;
+      else { lastT = st.t; frozenT = 0; }
+      if (frozenT >= 4) { console.log(ts(), 'DIAG knockwait t-congelado', JSON.stringify({ vhp: st.vhp, vmax: st.vmax, t: st.t, tentE })); break; }
+    }
+    // reenvio SÓ com buff comprovadamente expirado E fora do CD do E (20s de jogo):
+    // reenviar antes desliga um buff lento ainda válido (toggle) ou cai no CD.
+    if (T0 !== null && st.t !== null && lastET !== null && st.t - T0 > 6500 && st.t - lastET > 20500 && tentE < 4) {
       tentE++; V.send({ type: 'skill', slot: 'E' });
       await sleep(1000);
       const r = await finSnap();
-      if (r && r.t !== null && r.t !== undefined) T0 = r.t;
+      if (r && r.t !== null && r.t !== undefined) { T0 = r.t; lastET = r.t; }
       lastHp = r ? r.vhp : lastHp;
     }
   }
@@ -420,7 +444,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const g = window.__prpg; if (!g || !g.snap || !g.snap.dummy) return null;
       const s = g.snap, me = s.players.find((p) => p.id === g.myId);
       if (!me) return null;
-      return { x: me.x, y: me.y, dx: s.dummy.x, dy: s.dummy.y, alive: me.alive };
+      return { x: Math.round(me.x), y: Math.round(me.y), dx: s.dummy.x, dy: s.dummy.y, alive: me.alive };
     });
     if (!st) { await sleep(400); continue; }
     if (!st.alive) { await sleep(3200); continue; }
@@ -428,14 +452,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     if (dd <= 12) { pertoDum = true; break; }
     if (dd < lastDd - 0.5) { lastDd = dd; lastTd = Date.now(); }
     let wx = st.dx + 1.2, wy = st.dy;
-    if (st.y > 42 && st.y < 58 && st.x > 44) { wx = st.x; wy = st.y < 50 ? 28 : 72; }
-    else if (st.y >= 58 && st.x > 44) { wx = 30; wy = st.y; }
-    else if (st.x > 58 && st.y > 42) { wx = 70; wy = 28; }
-    else if (Date.now() - lastTd > 3000) {
-      side = -side; lastTd = Date.now(); // pilar: desvio lateral
+    // sem progresso em 3s, desvio lateral TEM prioridade: waypoint de região
+    // pode mirar através/pelo obstáculo parado (ex.: encostado na torre 76,76
+    // mirando o oeste) e o else-if nunca alcançaria a recuperação.
+    if (Date.now() - lastTd > 3000) {
+      side = -side; lastTd = Date.now(); // pilar: desvio lateral 8m
       const L = Math.hypot(st.dx - st.x, st.dy - st.y) || 1;
       wx = st.x + (-(st.dy - st.y) / L) * 8 * side; wy = st.y + ((st.dx - st.x) / L) * 8 * side;
     }
+    else if (st.y > 42 && st.y < 58 && st.x > 44) { wx = st.x; wy = st.y < 50 ? 28 : 72; }
+    else if (st.y >= 58 && st.x > 44) { wx = 30; wy = st.y; }
+    else if (st.x > 58 && st.y > 42) { wx = 70; wy = 28; }
     await P.evaluate(([x, y]) => window.__prpg.send({ type: 'move', x, y }), [+wx.toFixed(1), +wy.toFixed(1)]);
     await sleep(350);
   }
