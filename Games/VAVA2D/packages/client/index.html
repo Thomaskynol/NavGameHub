@@ -13,7 +13,7 @@
   </head>
   <body>
     <div id="app">
-      <canvas id="game-canvas"></canvas>
+      <canvas id="game-canvas" role="img" aria-label="Arena do jogo: jogadores, zumbis e efeitos"></canvas>
       <div id="damage-flash" aria-hidden="true"></div>
 
       <section id="menu-screen" class="screen">
@@ -162,7 +162,7 @@
           <div id="reload-hint" class="reload-hint">R · recarregar</div>
         </section>
 
-        <div id="death-overlay" class="center-overlay hidden">
+        <div id="death-overlay" class="center-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="death-killer">
           <div class="panel">
             <p class="eyebrow">VOCÊ CAIU</p>
             <h2 id="death-killer">Abatido</h2>
@@ -171,7 +171,7 @@
           </div>
         </div>
 
-        <div id="match-end-overlay" class="center-overlay hidden">
+        <div id="match-end-overlay" class="center-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="match-winner">
           <div class="panel wide">
             <p class="eyebrow">FIM DA PARTIDA</p>
             <h2 id="match-winner">Vencedor</h2>
@@ -180,7 +180,7 @@
           </div>
         </div>
 
-        <div id="card-overlay" class="center-overlay hidden">
+        <div id="card-overlay" class="center-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="card-timer">
           <div class="panel wide">
             <p class="eyebrow">ESCOLHA UMA CARTA</p>
             <h2 id="card-timer">10</h2>
@@ -188,7 +188,7 @@
           </div>
         </div>
 
-        <div id="mapvote-overlay" class="center-overlay hidden">
+        <div id="mapvote-overlay" class="center-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="mapvote-timer">
           <div class="panel wide">
             <p class="eyebrow">VOTE NO MAPA</p>
             <h2 id="mapvote-timer">10</h2>
@@ -204,7 +204,7 @@
                 <b id="mapvote-city-count">0</b>
               </button>
             </div>
-            <p id="mapvote-status" class="muted"></p>
+            <p id="mapvote-status" class="muted" role="status"></p>
             <p class="eyebrow">MODO</p>
             <div class="mapvote-options">
               <button id="modevote-ffa" class="mapvote-option" type="button">
@@ -218,7 +218,7 @@
                 <b id="modevote-horde-count">0</b>
               </button>
             </div>
-            <p id="modevote-status" class="muted"></p>
+            <p id="modevote-status" class="muted" role="status"></p>
           </div>
         </div>
 

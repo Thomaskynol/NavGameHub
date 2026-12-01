@@ -1288,6 +1288,9 @@ export class Renderer {
         ctx.stroke();
         ctx.fillStyle = '#4a545a';
         ctx.fillRect(14.5, -1.7, 8, 1.1);
+        // Fio superior nítido (leitura da silhueta contra a grama).
+        ctx.fillStyle = 'rgba(241, 238, 224, 0.5)';
+        ctx.fillRect(13.5, -2.1, 11.5, 1);
         ctx.save();
         ctx.shadowColor = 'rgba(111, 227, 220, 0.95)';
         ctx.shadowBlur = 6;
@@ -1300,6 +1303,11 @@ export class Renderer {
         ctx.fill();
         break;
       }
+    }
+    // Linha de osso no dorso (mesmo truque nas 4 armas: nítido sem mudar medida).
+    if (weapon !== 'unarmed') {
+      ctx.fillStyle = 'rgba(241, 238, 224, 0.28)';
+      ctx.fillRect(10, -4.6, 12, 1);
     }
     ctx.restore();
   }
@@ -1424,9 +1432,12 @@ export class Renderer {
       ctx.save();
       ctx.shadowColor = color;
       ctx.shadowBlur = 8;
+      ctx.strokeStyle = color;
       ctx.fillStyle = color;
-      ctx.font = '700 12px ui-monospace, monospace';
-      ctx.fillText(this.powerupLabel(powerup.type), powerup.x, powerup.y - 1);
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      this.tracePowerupGlyph(powerup.type, powerup.x, powerup.y);
       ctx.restore();
 
       const tag = this.powerupTag(powerup.type);
@@ -1460,18 +1471,99 @@ export class Renderer {
     }
   }
 
-  private powerupLabel(type: string): string {
+  /** Ícone vetorial do power-up (path nítido, mesma cor neon da aura). */
+  private tracePowerupGlyph(type: string, x: number, y: number): void {
+    const ctx = this.ctx;
+    const s = 6;
+    ctx.beginPath();
     switch (type) {
-      case 'speed': return '»';
-      case 'heal': return '+';
-      case 'shield': return '◈';
-      case 'damage': return '✸';
-      case 'cooldown': return '∞';
-      case 'grenade': return '●';
-      case 'duel': return '⚔';
-      case 'giant': return '▲';
-      case 'lifesteal': return '♥';
-      default: return '?';
+      case 'speed':
+        // Duplo chevron ».
+        ctx.moveTo(x - s * 0.7, y - s * 0.8);
+        ctx.lineTo(x - s * 0.1, y);
+        ctx.lineTo(x - s * 0.7, y + s * 0.8);
+        ctx.moveTo(x + s * 0.1, y - s * 0.8);
+        ctx.lineTo(x + s * 0.7, y);
+        ctx.lineTo(x + s * 0.1, y + s * 0.8);
+        ctx.stroke();
+        return;
+      case 'heal':
+        ctx.moveTo(x - s * 0.7, y);
+        ctx.lineTo(x + s * 0.7, y);
+        ctx.moveTo(x, y - s * 0.7);
+        ctx.lineTo(x, y + s * 0.7);
+        ctx.stroke();
+        return;
+      case 'shield':
+        // Escudo hexagonal.
+        for (let i = 0; i < 6; i += 1) {
+          const a = (i / 6) * Math.PI * 2 - Math.PI / 2;
+          const px = x + Math.cos(a) * s * 0.85;
+          const py = y + Math.sin(a) * s * 0.95;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.stroke();
+        return;
+      case 'damage':
+        // Estrela de 4 pontas.
+        ctx.moveTo(x, y - s);
+        ctx.lineTo(x + s * 0.28, y - s * 0.28);
+        ctx.lineTo(x + s, y);
+        ctx.lineTo(x + s * 0.28, y + s * 0.28);
+        ctx.lineTo(x, y + s);
+        ctx.lineTo(x - s * 0.28, y + s * 0.28);
+        ctx.lineTo(x - s, y);
+        ctx.lineTo(x - s * 0.28, y - s * 0.28);
+        ctx.closePath();
+        ctx.stroke();
+        return;
+      case 'cooldown':
+        // Arco circular + ponta de seta.
+        ctx.arc(x, y, s * 0.7, -0.4, Math.PI * 1.5);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x + s * 0.75, y - s * 0.55);
+        ctx.lineTo(x + s * 0.35, y - s * 0.15);
+        ctx.lineTo(x + s * 0.85, y - s * 0.05);
+        ctx.closePath();
+        ctx.fill();
+        return;
+      case 'grenade':
+        ctx.arc(x - 1, y + 1, s * 0.55, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x + s * 0.1, y - s * 0.5);
+        ctx.lineTo(x + s * 0.7, y - s * 0.7);
+        ctx.stroke();
+        return;
+      case 'duel':
+        // Lâminas cruzadas.
+        ctx.moveTo(x - s * 0.7, y - s * 0.7);
+        ctx.lineTo(x + s * 0.7, y + s * 0.7);
+        ctx.moveTo(x + s * 0.7, y - s * 0.7);
+        ctx.lineTo(x - s * 0.7, y + s * 0.7);
+        ctx.stroke();
+        return;
+      case 'giant':
+        ctx.moveTo(x, y - s * 0.85);
+        ctx.lineTo(x + s * 0.8, y + s * 0.6);
+        ctx.lineTo(x - s * 0.8, y + s * 0.6);
+        ctx.closePath();
+        ctx.stroke();
+        return;
+      case 'lifesteal': {
+        // Coração em path.
+        ctx.moveTo(x, y + s * 0.7);
+        ctx.bezierCurveTo(x - s * 1.1, y - s * 0.1, x - s * 0.55, y - s * 0.9, x, y - s * 0.3);
+        ctx.bezierCurveTo(x + s * 0.55, y - s * 0.9, x + s * 1.1, y - s * 0.1, x, y + s * 0.7);
+        ctx.stroke();
+        return;
+      }
+      default:
+        ctx.arc(x, y, s * 0.4, 0, Math.PI * 2);
+        ctx.stroke();
     }
   }
 
@@ -1517,9 +1609,12 @@ export class Renderer {
       ctx.save();
       ctx.shadowColor = style.color;
       ctx.shadowBlur = 6;
+      ctx.strokeStyle = style.color;
       ctx.fillStyle = style.color;
-      ctx.font = '700 13px ui-monospace, monospace';
-      ctx.fillText(style.icon, drop.x, drop.y - 1);
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      this.traceDropGlyph(drop.weapon, drop.x, drop.y);
       ctx.restore();
 
       ctx.font = '700 8px ui-monospace, monospace';
@@ -1544,6 +1639,45 @@ export class Renderer {
       case 'minigun': return { color: '#6fe3dc', icon: 'M', tag: 'MINI' };
       default: return { color: '#f2d06b', icon: '?', tag: 'ARMA' };
     }
+  }
+
+  /** Mini-silhueta da arma no drop (path nítido, mesma paleta do drop). */
+  private traceDropGlyph(weapon: string | undefined, x: number, y: number): void {
+    const ctx = this.ctx;
+    ctx.beginPath();
+    if (weapon === 'shotgun') {
+      // Cano duplo.
+      ctx.moveTo(x - 7, y - 2.5);
+      ctx.lineTo(x + 7, y - 2.5);
+      ctx.moveTo(x - 7, y + 2.5);
+      ctx.lineTo(x + 7, y + 2.5);
+      ctx.stroke();
+      ctx.fillStyle = ctx.strokeStyle as string;
+      ctx.fillRect(x + 6, y - 4, 2.5, 8);
+      return;
+    }
+    if (weapon === 'minigun') {
+      // Três canos finos.
+      for (const yy of [-3, 0, 3]) {
+        ctx.moveTo(x - 7, y + yy);
+        ctx.lineTo(x + 7, y + yy);
+      }
+      ctx.stroke();
+      return;
+    }
+    if (weapon === 'flamethrower') {
+      // Gota de fogo.
+      ctx.moveTo(x, y - 7);
+      ctx.bezierCurveTo(x + 5, y - 1, x + 4, y + 5, x, y + 6);
+      ctx.bezierCurveTo(x - 4, y + 5, x - 5, y - 1, x, y - 7);
+      ctx.stroke();
+      return;
+    }
+    ctx.moveTo(x - 5, y);
+    ctx.lineTo(x + 5, y);
+    ctx.moveTo(x, y - 5);
+    ctx.lineTo(x, y + 5);
+    ctx.stroke();
   }
 
   // Alcance visível da chama: encurta na primeira parede (kind 'wall'), como o
@@ -1642,7 +1776,7 @@ export class Renderer {
         continue;
       }
       const r = this.zombieRadius(zombie.kind);
-      // Investida telegrafada do Colosso: anel pulsante + linha de direção.
+      // Investida telegrafada do Colosso: anel pulsante + cunha de direção.
       if (zombie.charging) {
         const pulse = 0.5 + Math.sin(frame.now * 0.02) * 0.3;
         ctx.globalAlpha = pulse;
@@ -1654,40 +1788,23 @@ export class Renderer {
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.globalAlpha = 1;
+        this.effectsChargedTick(zombie, frame);
       }
       ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
       ctx.beginPath();
       ctx.ellipse(zombie.x + 2, zombie.y + 3, r, r * 0.75, 0.3, 0, Math.PI * 2);
       ctx.fill();
       const style = this.zombieStyle(zombie.kind);
+      // Silhueta nítida por tipo (mesmo raio/hitbox): path vetorial com
+      // borda neon fina + detalhe interno em osso/ácido/sangue.
+      this.traceZombieSilhouette(zombie.kind, zombie.x, zombie.y, r, frame.now, zombie.id);
       ctx.fillStyle = style.fill;
-      ctx.strokeStyle = style.stroke;
-      ctx.lineWidth = zombie.kind === 'colossus' ? 3.5 : 2;
-      ctx.beginPath();
-      ctx.arc(zombie.x, zombie.y, r, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = style.stroke;
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = zombie.kind === 'colossus' ? 3.5 : 2;
       ctx.stroke();
-      // Espinhos do Brutamontes / manchas do Cuspidor / coroa do Colosso.
-      if (zombie.kind === 'brute') {
-        ctx.fillStyle = style.stroke;
-        for (let i = 0; i < 6; i += 1) {
-          const a = (i / 6) * Math.PI * 2;
-          ctx.beginPath();
-          ctx.arc(zombie.x + Math.cos(a) * r, zombie.y + Math.sin(a) * r, 3.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else if (zombie.kind === 'spitter') {
-        ctx.fillStyle = '#b6ff4d';
-        ctx.beginPath();
-        ctx.arc(zombie.x, zombie.y, r * 0.45, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (zombie.kind === 'colossus') {
-        ctx.strokeStyle = '#ffd27d';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(zombie.x, zombie.y, r * 0.55, Math.PI, 0);
-        ctx.stroke();
-      }
+      this.drawZombieGuts(zombie.kind, zombie.x, zombie.y, r, frame.now);
       // Olhos vermelhos (legibilidade da ameaça).
       ctx.fillStyle = '#ff3b30';
       const eye = Math.max(2, r * 0.24);
@@ -1697,6 +1814,191 @@ export class Renderer {
       ctx.fill();
       this.drawZombieFlash(zombie, r, frame);
       this.drawZombieHealth(zombie, r);
+    }
+    ctx.restore();
+  }
+
+  /** Marca d'água de investida: 4 ticks nos cardeais girando devagar. */
+  private effectsChargedTick(zombie: RenderZombie, frame: RenderFrame): void {
+    const ctx = this.ctx;
+    const r = this.zombieRadius(zombie.kind) + 10;
+    ctx.save();
+    ctx.translate(zombie.x, zombie.y);
+    ctx.rotate(frame.now * 0.002 + zombie.id);
+    ctx.strokeStyle = 'rgba(255, 210, 125, 0.9)';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 4; i += 1) {
+      const a = (i / 4) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * (r - 7), Math.sin(a) * (r - 7));
+      ctx.lineTo(Math.cos(a) * (r + 2), Math.sin(a) * (r + 2));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** Silhueta vetorial por tipo: começa o path no ponto certo, sem fill aqui. */
+  private traceZombieSilhouette(
+    kind: string,
+    x: number,
+    y: number,
+    r: number,
+    now: number,
+    id: number,
+  ): void {
+    const ctx = this.ctx;
+    ctx.beginPath();
+    if (kind === 'runner') {
+      // Dardo: losango afunilado com entalhes laterais (leitura de velocidade).
+      ctx.moveTo(x + r * 1.15, y);
+      ctx.lineTo(x + r * 0.25, y - r * 0.72);
+      ctx.lineTo(x - r * 0.35, y - r * 0.5);
+      ctx.lineTo(x - r * 0.2, y - r * 0.9);
+      ctx.lineTo(x - r * 0.75, y - r * 0.42);
+      ctx.lineTo(x - r * 1.05, y);
+      ctx.lineTo(x - r * 0.75, y + r * 0.42);
+      ctx.lineTo(x - r * 0.2, y + r * 0.9);
+      ctx.lineTo(x - r * 0.35, y + r * 0.5);
+      ctx.lineTo(x + r * 0.25, y + r * 0.72);
+      ctx.closePath();
+      return;
+    }
+    if (kind === 'brute') {
+      // Hexágono encouraçado com chanfro (lê "blindado" de longe).
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+        const px = x + Math.cos(a) * r;
+        const py = y + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      return;
+    }
+    if (kind === 'spitter') {
+      // Gota de ácido: círculo com bico triangular (boca do cuspe).
+      const wob = Math.sin(now * 0.004 + id) * r * 0.05;
+      ctx.moveTo(x + r, y + wob * 0.4);
+      ctx.quadraticCurveTo(x + r * 0.9, y - r * 0.95, x, y - r);
+      ctx.quadraticCurveTo(x - r, y - r * 0.9, x - r * 0.85, y);
+      ctx.lineTo(x - r * 1.35, y - r * 0.22);
+      ctx.lineTo(x - r * 1.35, y + r * 0.22);
+      ctx.lineTo(x - r * 0.85, y);
+      ctx.quadraticCurveTo(x - r, y + r * 0.9, x, y + r);
+      ctx.quadraticCurveTo(x + r * 0.9, y + r * 0.95, x + r, y + wob * 0.4);
+      ctx.closePath();
+      return;
+    }
+    if (kind === 'colossus') {
+      // Octógono maciço com ameias (coroa do chefe) no topo.
+      const n = 8;
+      for (let i = 0; i < n; i += 1) {
+        const a = (i / n) * Math.PI * 2 + Math.PI / 8;
+        const rr = i % 2 === 0 ? r * 1.04 : r * 0.94;
+        const px = x + Math.cos(a) * rr;
+        const py = y + Math.sin(a) * rr;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      return;
+    }
+    // Errante: círculo com mandíbula rasgada (entalhe em V embaixo).
+    ctx.moveTo(x + r, y);
+    ctx.arc(x, y, r, 0, Math.PI * 0.32);
+    ctx.lineTo(x + r * 0.28, y + r * 0.72);
+    ctx.lineTo(x, y + r * 0.5);
+    ctx.lineTo(x - r * 0.28, y + r * 0.72);
+    ctx.arc(x, y, r, Math.PI * 0.68, Math.PI * 2);
+    ctx.closePath();
+  }
+
+  /** Detalhe interno por tipo: costelas, espinhos, saco de ácido, coroa. */
+  private drawZombieGuts(kind: string, x: number, y: number, r: number, now: number): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.lineCap = 'round';
+    if (kind === 'brute') {
+      // Placa central + 6 espinhos nítidos em osso.
+      ctx.fillStyle = 'rgba(241, 238, 224, 0.16)';
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f1eee0';
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i / 6) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(x + Math.cos(a - 0.09) * r * 0.92, y + Math.sin(a - 0.09) * r * 0.92);
+        ctx.lineTo(x + Math.cos(a) * (r + 5), y + Math.sin(a) * (r + 5));
+        ctx.lineTo(x + Math.cos(a + 0.09) * r * 0.92, y + Math.sin(a + 0.09) * r * 0.92);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (kind === 'spitter') {
+      // Saco de ácido pulsante com brilho neon.
+      const pulse = 1 + Math.sin(now * 0.006) * 0.08;
+      ctx.save();
+      ctx.shadowColor = '#b6ff4d';
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#b6ff4d';
+      ctx.beginPath();
+      ctx.arc(x + r * 0.1, y, r * 0.42 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = 'rgba(216, 255, 158, 0.9)';
+      ctx.beginPath();
+      ctx.arc(x + r * 0.02, y - r * 0.1, r * 0.15, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'colossus') {
+      // Coroa em dente de serra + núcleo de sangue aceso.
+      ctx.strokeStyle = '#ffd27d';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.55, Math.PI, 0);
+      ctx.stroke();
+      for (let i = 0; i <= 6; i += 1) {
+        const a = Math.PI + (i / 6) * Math.PI;
+        const x1 = x + Math.cos(a) * r * 0.78;
+        const y1 = y + Math.sin(a) * r * 0.78;
+        ctx.fillStyle = '#ffd27d';
+        ctx.beginPath();
+        ctx.moveTo(x1 - 4, y1);
+        ctx.lineTo(x1, y1 - 8);
+        ctx.lineTo(x1 + 4, y1);
+        ctx.closePath();
+        ctx.fill();
+      }
+      const beat = 0.75 + Math.sin(now * 0.008) * 0.25;
+      ctx.save();
+      ctx.globalAlpha = beat;
+      ctx.shadowColor = '#ff3b30';
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = '#ff6b5e';
+      ctx.beginPath();
+      ctx.arc(x, y + r * 0.18, r * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (kind === 'runner') {
+      // Estrias de velocidade em osso.
+      ctx.strokeStyle = 'rgba(241, 238, 224, 0.55)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (const yy of [-0.3, 0, 0.3]) {
+        ctx.moveTo(x - r * 1.35, y + r * yy);
+        ctx.lineTo(x - r * 0.7, y + r * yy);
+      }
+      ctx.stroke();
+    } else {
+      // Errante: costelas rasgadas em osso apagado.
+      ctx.strokeStyle = 'rgba(241, 238, 224, 0.5)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let i = -1; i <= 1; i += 1) {
+        ctx.moveTo(x - r * 0.55, y + i * r * 0.28);
+        ctx.quadraticCurveTo(x, y + i * r * 0.28 + 3, x + r * 0.55, y + i * r * 0.2);
+      }
+      ctx.stroke();
     }
     ctx.restore();
   }
@@ -1728,6 +2030,24 @@ export class Renderer {
     ctx.beginPath();
     ctx.arc(zombie.x, zombie.y, r * 0.6, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+    // Ticks orbitais nítidos (leitura de "invocação em curso", sem texto extra).
+    ctx.save();
+    ctx.translate(zombie.x, zombie.y);
+    ctx.rotate(frame.now * 0.003 + zombie.id);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = boss ? 3 : 2;
+    ctx.lineCap = 'round';
+    const tickR = r + (boss ? 16 : 11);
+    const ticks = boss ? 12 : 8;
+    for (let i = 0; i < ticks; i += 1) {
+      const a = (i / ticks) * Math.PI * 2;
+      ctx.globalAlpha = 0.35 + 0.65 * ((i / ticks + frame.now * 0.0004) % 1);
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * (tickR - 5), Math.sin(a) * (tickR - 5));
+      ctx.lineTo(Math.cos(a) * (tickR + 2), Math.sin(a) * (tickR + 2));
+      ctx.stroke();
+    }
     ctx.restore();
     // Etiqueta: Colosso nomeado (antecipação do chefe), demais só "!".
     ctx.save();

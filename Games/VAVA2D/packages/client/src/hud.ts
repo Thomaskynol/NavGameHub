@@ -389,8 +389,22 @@ export class Hud {
 
   private bossBar: HTMLElement | null = null;
   private bossFill: HTMLElement | null = null;
+  private bossLabelEl: HTMLElement | null = null;
+  private timerPulseTimeout: number | null = null;
 
-  private updateBossBar(boss: { hp: number; max: number } | null): void {
+  /** Pulso neon no relógio ao abrir/limpar onda (só apresentação). */
+  pulseTimer(kind: 'wave-in' | 'wave-clear'): void {
+    this.timer.classList.remove('wave-in', 'wave-clear');
+    void this.timer.offsetWidth;
+    this.timer.classList.add(kind);
+    if (this.timerPulseTimeout !== null) window.clearTimeout(this.timerPulseTimeout);
+    this.timerPulseTimeout = window.setTimeout(() => {
+      this.timer.classList.remove('wave-in', 'wave-clear');
+      this.timerPulseTimeout = null;
+    }, 1400);
+  }
+
+  private updateBossBar(boss: { hp: number; max: number; wave: number } | null): void {
     if (!boss) {
       this.bossBar?.classList.add('hidden');
       return;
@@ -402,6 +416,7 @@ export class Hud {
       const label = document.createElement('span');
       label.className = 'boss-label';
       label.textContent = 'COLOSSO';
+      this.bossLabelEl = label;
       const track = document.createElement('div');
       track.className = 'bar boss-track';
       const fill = document.createElement('div');
@@ -413,6 +428,7 @@ export class Hud {
       this.bossFill = fill;
     }
     this.bossBar.classList.remove('hidden');
+    if (this.bossLabelEl) this.bossLabelEl.textContent = `COLOSSO · ONDA ${boss.wave}`;
     if (this.bossFill) {
       const pct = boss.max > 0 ? Math.max(0, Math.min(100, (boss.hp / boss.max) * 100)) : 0;
       this.bossFill.style.width = `${pct}%`;
@@ -583,7 +599,7 @@ export class Hud {
       this.timer.textContent = `ONDA ${horde.wave} · ${horde.remaining} ZUMBIS · ${horde.reserves} RES · ${run}`;
       this.timer.classList.remove('urgent');
       this.timer.classList.add('horde');
-      this.updateBossBar(boss ? { hp: boss.health, max: boss.maxHealth ?? boss.health } : null);
+      this.updateBossBar(boss ? { hp: boss.health, max: boss.maxHealth ?? boss.health, wave: horde.wave } : null);
       return;
     }
     this.timer.classList.remove('horde');

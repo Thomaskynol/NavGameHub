@@ -53,6 +53,18 @@ interface Decal {
   color: string;
 }
 
+/** Anel de choque em expansão (só apresentação): hit, morte, onda, chefe. */
+interface Ring {
+  x: number;
+  y: number;
+  r0: number;
+  r1: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  width: number;
+}
+
 function randomBetween(min: number, max: number): number {
   return min + Math.random() * (max - min);
 }
@@ -64,6 +76,7 @@ export class Effects {
   private numbers: DamageNumber[] = [];
   private decals: Decal[] = [];
   private dropMarkers: DropMarker[] = [];
+  private rings: Ring[] = [];
   private shake = 0;
 
   clear(): void {
@@ -73,6 +86,7 @@ export class Effects {
     this.numbers = [];
     this.decals = [];
     this.dropMarkers = [];
+    this.rings = [];
     this.shake = 0;
   }
 
@@ -146,6 +160,7 @@ export class Effects {
       });
     }
     this.addShake(0.55);
+    this.spawnRing(x, y, 6, 46, 0.45, 'rgba(255, 210, 125, 0.85)', 3);
   }
 
   spawnExplosion(x: number, y: number, radius: number): void {
@@ -183,6 +198,8 @@ export class Effects {
       });
     }
     this.addShake(0.9);
+    this.spawnRing(x, y, 14, radius * 1.15, 0.6, 'rgba(255, 224, 138, 0.9)', 5);
+    this.spawnRing(x, y, 8, radius * 0.7, 0.8, 'rgba(201, 74, 58, 0.7)', 3);
   }
 
   spawnDamageNumber(x: number, y: number, value: number): void {
@@ -213,6 +230,105 @@ export class Effects {
 
   getDropMarkers(): { x: number; y: number }[] {
     return this.dropMarkers.map((marker) => ({ x: marker.x, y: marker.y }));
+  }
+
+  /** Anel em expansão (apresentação pura); r0<r1 expande, r0>r1 contrai. */
+  spawnRing(
+    x: number,
+    y: number,
+    r0: number,
+    r1: number,
+    life: number,
+    color: string,
+    width = 3,
+  ): void {
+    if (this.rings.length > 60) this.rings.shift();
+    this.rings.push({ x, y, r0, r1, life, maxLife: life, color, width });
+  }
+
+  /** Faísca direcional do acerto (cone na direção do tiro). */
+  spawnHitSpark(x: number, y: number, angle: number): void {
+    for (let i = 0; i < 5; i += 1) {
+      const spread = angle + Math.PI + randomBetween(-0.5, 0.5);
+      const speed = randomBetween(120, 320);
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(spread) * speed,
+        vy: Math.sin(spread) * speed,
+        life: randomBetween(0.12, 0.28),
+        maxLife: 0.28,
+        size: randomBetween(1.2, 2.6),
+        color: i % 2 === 0 ? '#ffe6a3' : '#ffb25e',
+      });
+    }
+    this.spawnRing(x, y, 4, 26, 0.3, 'rgba(255, 230, 163, 0.8)', 2);
+  }
+
+  /** Morte: anel + estilhaços de osso na paleta sangue/osso. */
+  spawnDeathRing(x: number, y: number, color: string): void {
+    this.spawnRing(x, y, 6, 52, 0.5, 'rgba(255, 230, 163, 0.75)', 3);
+    for (let i = 0; i < 8; i += 1) {
+      const a = randomBetween(0, Math.PI * 2);
+      const speed = randomBetween(60, 240);
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed,
+        life: randomBetween(0.3, 0.6),
+        maxLife: 0.6,
+        size: randomBetween(1.6, 3.2),
+        color: i % 3 === 0 ? '#f1eee0' : color,
+      });
+    }
+  }
+
+  /** Início/limpeza de onda: choque largo e lento no centro do grupo. */
+  spawnWaveShock(x: number, y: number, color = '#8ed77e'): void {
+    this.spawnRing(x, y, 20, 190, 0.9, color, 4);
+    this.spawnRing(x, y, 10, 120, 0.7, 'rgba(241, 238, 224, 0.6)', 2);
+  }
+
+  /** Spawn/invocação: anel que contrai até o ponto (antecipa o nascimento). */
+  spawnSpawnRing(x: number, y: number, color: string, radius: number): void {
+    this.spawnRing(x, y, radius * 1.9, radius * 0.4, 0.55, color, 3);
+  }
+
+  /** Investida do Colosso: anel vermelho duplo + tremor. */
+  spawnChargeTelegraph(x: number, y: number): void {
+    this.spawnRing(x, y, 30, 64, 0.5, 'rgba(255, 59, 48, 0.9)', 4);
+    this.spawnRing(x, y, 20, 44, 0.4, 'rgba(255, 210, 125, 0.8)', 2);
+    this.addShake(0.25);
+  }
+
+  /** Morte do chefe: anéis triplos + chuva de estilhaços + tremor forte. */
+  spawnBossDeath(x: number, y: number): void {
+    this.spawnRing(x, y, 16, 220, 1.0, 'rgba(255, 107, 94, 0.9)', 6);
+    this.spawnRing(x, y, 12, 150, 0.8, 'rgba(255, 230, 163, 0.85)', 4);
+    this.spawnRing(x, y, 8, 90, 0.6, 'rgba(182, 255, 77, 0.7)', 3);
+    for (let i = 0; i < 46; i += 1) {
+      const a = randomBetween(0, Math.PI * 2);
+      const speed = randomBetween(60, 420);
+      this.particles.push({
+        x: x + randomBetween(-12, 12),
+        y: y + randomBetween(-12, 12),
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed,
+        life: randomBetween(0.5, 1.2),
+        maxLife: 1.2,
+        size: randomBetween(1.6, 4.6),
+        color:
+          i % 5 === 0
+            ? '#f1eee0'
+            : i % 4 === 0
+              ? '#ff6b5e'
+              : i % 3 === 0
+                ? '#b6ff4d'
+                : '#8e352d',
+      });
+    }
+    this.addShake(1);
   }
 
   update(dt: number): void {
@@ -256,6 +372,9 @@ export class Effects {
 
     for (const marker of this.dropMarkers) marker.life -= dt;
     this.dropMarkers = this.dropMarkers.filter((marker) => marker.life > 0);
+
+    for (const ring of this.rings) ring.life -= dt;
+    this.rings = this.rings.filter((ring) => ring.life > 0);
 
     this.shake = Math.max(0, this.shake - dt * 2.4);
   }
@@ -332,6 +451,21 @@ export class Effects {
       ctx.beginPath();
       ctx.arc(particle.x, particle.y, particle.size * (0.5 + α * 0.5), 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    for (const ring of this.rings) {
+      const t = 1 - Math.max(0, ring.life / ring.maxLife);
+      const ease = 1 - (1 - t) * (1 - t);
+      const radius = ring.r0 + (ring.r1 - ring.r0) * ease;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - t);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = ring.color;
+      ctx.lineWidth = ring.width * (1 - t * 0.5);
+      ctx.beginPath();
+      ctx.arc(ring.x, ring.y, Math.max(1, radius), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
 
     for (const marker of this.dropMarkers) {

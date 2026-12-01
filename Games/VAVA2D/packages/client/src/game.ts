@@ -494,6 +494,7 @@ export class Game {
 
       case 'hit': {
         this.effects.spawnHit(event.x, event.y);
+        this.effects.spawnHitSpark(event.x, event.y, (this.latest?.you.aim ?? 0));
         if (typeof event.targetId === 'string' && event.targetId.startsWith('z_')) {
           const zid = Number(event.targetId.slice(2));
           if (Number.isFinite(zid)) this.renderer.markZombieHit(zid, performance.now());
@@ -515,6 +516,7 @@ export class Game {
       case 'kill': {
         const victim = this.latest?.players.find((player) => player.id === event.victimId);
         this.effects.spawnKill(event.x, event.y, victim?.color ?? '#e7b787');
+        this.effects.spawnDeathRing(event.x, event.y, victim?.color ?? '#e7b787');
         this.hud.addKill(
           event.killerName,
           event.victimName,
@@ -613,11 +615,17 @@ export class Game {
 
       case 'waveStart':
         this.hud.addSystem(`Onda ${event.wave} começou!`);
+        this.hud.pulseTimer('wave-in');
+        if (this.latest?.you) this.effects.spawnWaveShock(this.latest.you.x, this.latest.you.y);
         playWave();
         break;
 
       case 'waveClear':
         this.hud.addSystem(`Onda ${event.wave} limpa! +1 reserva`);
+        this.hud.pulseTimer('wave-clear');
+        if (this.latest?.you) {
+          this.effects.spawnWaveShock(this.latest.you.x, this.latest.you.y, '#b6ff4d');
+        }
         playWave();
         break;
 
@@ -639,17 +647,23 @@ export class Game {
                 ? { color: '#b6ff4d', label: 'HORDA', radius: 46 }
                 : { color: '#7ee06a', label: 'HORDA', radius: 46 };
         this.effects.spawnDropWarning(event.x, event.y, style);
+        this.effects.spawnSpawnRing(event.x, event.y, style.color, style.radius);
         break;
       }
 
       case 'bossSpawn':
         this.hud.addSystem(`Chefe na onda ${event.wave}! Foco de fogo!`);
         this.effects.addShake(0.85);
+        this.hud.pulseTimer('wave-in');
+        if (this.latest?.you) {
+          this.effects.spawnWaveShock(this.latest.you.x, this.latest.you.y, '#ff6b5e');
+        }
         playWave();
         break;
 
       case 'bossDown':
         this.hud.addSystem(`Chefe da onda ${event.wave} caiu! Onda limpa.`);
+        if (this.latest?.you) this.effects.spawnBossDeath(this.latest.you.x, this.latest.you.y);
         if (this.playerId) {
           this.hitMarkerUntil = performance.now() + 280;
           this.hitMarkerKind = 'kill';
@@ -659,6 +673,7 @@ export class Game {
 
       case 'zombieKill': {
         this.effects.spawnKill(event.x, event.y, '#7ee06a');
+        this.effects.spawnDeathRing(event.x, event.y, '#7ee06a');
         if (event.killerId === this.playerId) {
           this.hitMarkerUntil = performance.now() + 280;
           this.hitMarkerKind = 'kill';
