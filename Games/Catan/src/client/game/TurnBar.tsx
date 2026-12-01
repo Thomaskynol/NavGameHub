@@ -148,7 +148,7 @@ export default function TurnBar({
         </div>
 
         <div className="turn-actions">
-          {!hasActions && (
+          {!hasActions && phase !== 'game_over' && (
             <span className="turn-idle" role="status">
               {setupMine || isYourTurn ? 'Posicione no tabuleiro acima.' : `Aguarde — vez de ${view.players.find((p) => p.id === (view.activePlayerId ?? view.setupCurrentPlayerId))?.name ?? 'outro jogador'}.`}
             </span>
