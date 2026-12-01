@@ -329,6 +329,27 @@
   align-items: center;
   gap: 8px;
 }
+/* faixa do vencedor + melhor volta em destaque */
+.results-winner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  font-weight: 800;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  color: var(--accent-2);
+  background: linear-gradient(135deg, rgba(255,122,24,0.16), rgba(255,194,75,0.06));
+  border: 1px solid rgba(255,194,75,0.45);
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px),
+    calc(100% - 10px) 100%, 0 100%, 0 10px);
+}
+.results-table tbody tr { animation: row-in 300ms ease both; }
+@keyframes row-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.results-table .r-best { color: var(--accent-2); font-weight: 800; }
 .results-name-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
 
 /* ================= HELP ================= */
@@ -421,6 +442,36 @@
   pointer-events: none;
   z-index: 20;
   --hud-pad: clamp(10px, 2vmin, 20px);
+  --hit: 0.6;
+}
+
+/* flash de impacto: vinheta vermelha nas bordas (colisão/parede) */
+.hud-hit {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 52%, rgba(255, 60, 70, calc(0.5 * var(--hit, 0.6))) 100%);
+}
+.hud.hit .hud-hit { animation: hud-hit 300ms ease-out both; }
+@keyframes hud-hit {
+  0% { opacity: 0; }
+  25% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* bump de posição/volta nos chips */
+.hud-chip.bump-up { animation: chip-up 420ms ease both; border-color: var(--ok); }
+.hud-chip.bump-down { animation: chip-down 420ms ease both; border-color: var(--warn); }
+@keyframes chip-up {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+@keyframes chip-down {
+  0% { transform: scale(1); }
+  35% { transform: scale(0.94); }
+  100% { transform: scale(1); }
 }
 
 /* topo esquerda: cronômetros */
@@ -583,6 +634,14 @@
   background: linear-gradient(90deg, var(--accent), var(--accent-2), #fff3d6);
 }
 .hud-nitro.active .hud-nitro-head { color: var(--accent-2); }
+/* tanque quase vazio: pulso âmbar para recarregar (nitro é contínuo) */
+.hud-nitro.low { border-color: rgba(245,165,36,0.65); }
+.hud-nitro.low .hud-nitro-head { color: var(--warn); }
+.hud-nitro.low .nitro-track { animation: nitro-low 1s ease-in-out infinite; }
+@keyframes nitro-low {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(245,165,36,0); }
+  50% { box-shadow: 0 0 12px 0 rgba(245,165,36,0.55); }
+}
 
 /* classificação: canto superior direito */
 .hud-board {

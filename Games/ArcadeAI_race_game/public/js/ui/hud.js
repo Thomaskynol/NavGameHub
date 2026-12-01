@@ -39,6 +39,9 @@ export function createHud() {
   const mapWrap = h('div', { class: 'hud-map-wrap' }, canvas);
   const left = h('div', { class: 'hud-left' }, mapWrap, speed);
 
+  // flash de impacto em tela cheia (colisão/parede — some sozinho)
+  const hitFlash = h('div', { class: 'hud-hit', 'aria-hidden': 'true' });
+
   const boardRows = h('div', { class: 'hud-board-rows' });
   const board = h('div', { class: 'hud-board' },
     h('div', { class: 'hud-board-head' }, h('span', { text: 'Classificação' }), h('span', { id: 'hud-board-total', text: '' })),
@@ -50,10 +53,13 @@ export function createHud() {
   const invalidEl = h('div', { class: 'hud-invalid', text: 'Volta inválida', role: 'status' });
 
   const root = h('div', { class: 'hud', hidden: true },
-    timers, chips, left, nitroBox, board, countdownEl, notices, invalidEl,
+    hitFlash, timers, chips, left, nitroBox, board, countdownEl, notices, invalidEl,
   );
 
   let lastPayload = null;
+  let lastPlace = null;
+  let lastLap = null;
+  let hitTimer = 0;
   let resizeHandler = null;
   let selfId = null;
 
@@ -144,11 +150,13 @@ export function createHud() {
     }
   }
 
-  function renderBoard(p) {
-    clear(boardRows);
+  function renderBoard(p) {    clear(boardRows);
     const rows = p.standings || [];
     const totalEl = board.querySelector('#hud-board-total');
-    if (totalEl) totalEl.textContent = `${p.total ?? rows.length} pilotos`;
+    if (totalEl) {
+      const n = Number(p.total ?? rows.length) || 0;
+      totalEl.textContent = `${n} ${n === 1 ? 'piloto' : 'pilotos'}`;
+    }
     for (const r of rows) {
       const isYou = (selfId != null && r.id === selfId) || (r.color != null && r.color === p.youColor);
       const status = r.fin
@@ -166,10 +174,29 @@ export function createHud() {
     }
   }
 
+  function bump(elm, cls) {
+    if (!elm) return;
+    elm.classList.remove('bump-up', 'bump-down');
+    // reflow para reiniciar a animação
+    void elm.offsetWidth;
+    elm.classList.add(cls);
+    setTimeout(() => elm.classList.remove(cls), 450);
+  }
+
+  function hit(strength = 1) {
+    root.classList.remove('hit');
+    void root.offsetWidth;
+    root.style.setProperty('--hit', strength > 1 ? '1' : '0.6');
+    root.classList.add('hit');
+    if (hitTimer) clearTimeout(hitTimer);
+    hitTimer = setTimeout(() => root.classList.remove('hit'), 320);
+  }
+
   const api = {
     root,
     visible(v) {
       root.hidden = !v;
+      if (!v) { lastPlace = null; lastLap = null; }
       if (v && lastPayload) drawMinimap(lastPayload);
     },
     update(payload) {
@@ -178,9 +205,22 @@ export function createHud() {
       if (payload.speedKmh != null) speedEl.textContent = String(Math.round(payload.speedKmh));
       if (payload.place != null && payload.total != null) {
         placeEl.textContent = `${payload.place}/${payload.total}`;
+        // feedback de posição: bump visual + aviso só na mudança real
+        if (lastPlace != null && payload.place !== lastPlace) {
+          const up = payload.place < lastPlace;
+          bump(placeEl.closest('.hud-chip'), up ? 'bump-up' : 'bump-down');
+          api.notice(up ? `Ultrapassagem! Agora P${payload.place}` : `P${payload.place} — recupere!`, up ? 'ok' : 'warn', 1800);
+        }
+        lastPlace = payload.place;
       }
       if (payload.lap != null && payload.laps != null) {
         lapEl.textContent = `${payload.lap}/${payload.laps}`;
+        if (lastLap != null && payload.lap !== lastLap && payload.lap > lastLap) {
+          bump(lapEl.closest('.hud-chip'), 'bump-up');
+          const isFinal = payload.laps !== '∞' && payload.lap === payload.laps;
+          api.notice(isFinal ? 'Última volta!' : `Volta ${payload.lap}/${payload.laps}`, isFinal ? 'warn' : 'info', 2000);
+        }
+        lastLap = payload.lap;
       }
       timeMain.textContent = fmtTime(payload.raceTimeMs);
       lapTimeEl.textContent = fmtTime(payload.lapTimeMs);
@@ -189,6 +229,9 @@ export function createHud() {
       nitroFill.style.transform = `scaleX(${nit})`;
       nitroPct.textContent = `${Math.round(nit * 100)}%`;
       nitroBox.classList.toggle('active', !!payload.nitroActive);
+      // nitro contínuo: aviso visual quando o tanque está quase vazio
+      nitroBox.classList.toggle('low', !payload.nitroActive && nit < 0.25);
+      nitroBox.setAttribute('aria-label', `Nitro ${Math.round(nit * 100)} por cento${payload.nitroActive ? ', ativo' : ''}`);
       renderBoard(payload);
       if (!root.hidden) drawMinimap(payload);
     },
@@ -226,6 +269,7 @@ export function createHud() {
     setInvalidLap(on) {
       invalidEl.classList.toggle('show', !!on);
     },
+    hit(strength) { hit(strength == null ? 1 : strength); },
     setSelf(id) {
       selfId = id ?? null;
       if (lastPayload) renderBoard(lastPayload);

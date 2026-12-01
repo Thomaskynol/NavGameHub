@@ -57,6 +57,8 @@ let lastState = null;         // último msg state
 
 let raceInfo = null;          // {trackId,laps,sampler,roster,startAtSrv,deadlineAt,total,minimapPoly}
 let lastSn = null;            // último sn
+let sfxPlace = null;          // última posição com som (só áudio; visual vive no hud)
+let sfxLap = null;            // última volta com som
 let ttTrack = null;           // {trackId,name,color} do TT atual
 
 const timers = { st: null, hud: null, audio: null, dd: null, ttCd: null };
@@ -170,8 +172,8 @@ function wireEngineEvents(eng) {
     if (on) { hud.notice('Contramão! Volte para a pista.', 'warn'); audioMod.sfx('wrongway'); }
   });
   eng.on('nitro', (on) => { if (on) audioMod.sfx('nitro'); });
-  eng.on('collision', () => audioMod.sfx('collide'));
-  eng.on('wall', () => audioMod.sfx('wall'));          // defensivo: gfx pode emitir
+  eng.on('collision', () => { audioMod.sfx('collide'); hud.hit(1); });
+  eng.on('wall', () => { audioMod.sfx('wall'); hud.hit(1); });          // defensivo: gfx pode emitir
   eng.on('recover', () => audioMod.sfx('recover'));    // defensivo: gfx pode emitir
   eng.on('invalid_lap', () => {
     hud.setInvalidLap(true);
@@ -214,6 +216,8 @@ async function setupEngine(trackId, { grid = null, roster = null, laps = null, y
     you,
   };
   lastSn = null;
+  sfxPlace = null;
+  sfxLap = null;
   raceStarted = false;
   finished = false;
   paused = false;
@@ -234,6 +238,8 @@ function disposeEngine() {
   if (engine) { safe(() => engine.dispose()); }
   engine = null;
   lastSn = null;
+  sfxPlace = null;
+  sfxLap = null;
   raceInfo = null;
   raceStarted = false;
   finished = false;
@@ -272,7 +278,22 @@ function tickSt() {
 function tickHud() {
   if (!engine || (mode !== 'race' && mode !== 'tt')) return;
   const payload = buildHudPayload();
-  if (payload) hud.update(payload);
+  if (!payload) return;
+  // sons de posição/volta (o aviso visual vive no hud.update — aqui só áudio)
+  if (mode === 'race' && payload.place != null) {
+    if (sfxPlace != null && payload.place !== sfxPlace) {
+      audioMod.sfx(payload.place < sfxPlace ? 'overtake' : 'passed');
+    }
+    sfxPlace = payload.place;
+    if (sfxLap != null && payload.lap != null && payload.lap > sfxLap) {
+      if (payload.laps !== '∞' && payload.lap === payload.laps) audioMod.sfx('final_lap');
+    }
+    if (payload.lap != null) sfxLap = payload.lap;
+  } else if (mode === 'tt') {
+    if (sfxLap != null && payload.lap != null && payload.lap > sfxLap) audioMod.sfx('lap');
+    if (payload.lap != null) sfxLap = payload.lap;
+  }
+  hud.update(payload);
 }
 
 function tickAudio() {
@@ -415,7 +436,11 @@ function onNetMessage(msg) {
     case 'back_lobby': onBackToLobby(); break;
     case 'cancel': onCancel(msg); break;
     case 'collide': {
-      if (msg.a === selfId || msg.b === selfId) audioMod.sfx('collide');
+      if (msg.a === selfId || msg.b === selfId) {
+        audioMod.sfx('collide');
+        hud.hit(2);
+        hud.notice('Toque! Mantenha a linha.', 'warn', 1400);
+      }
       break;
     }
     case 'notice': onNotice(msg); break;
@@ -625,8 +650,10 @@ function onServerLap(msg) {
   if (msg.id !== selfId) return; // adversários: só standings/HUD
   if (msg.valid) {
     hud.setInvalidLap(false);
-    hud.notice(`Volta ${msg.lap}: ${fmtMs(msg.timeMs)}`, 'ok');
-    audioMod.sfx('lap');
+    const laps = raceInfo?.laps ?? null;
+    const enteringFinal = laps != null && msg.lap === laps - 1;
+    hud.notice(enteringFinal ? `Última volta! (${laps}/${laps})` : `Volta ${msg.lap}: ${fmtMs(msg.timeMs)}`, enteringFinal ? 'warn' : 'ok');
+    audioMod.sfx(enteringFinal ? 'final_lap' : 'lap');
   } else {
     hud.setInvalidLap(true);
     hud.notice('Volta inválida', 'warn');

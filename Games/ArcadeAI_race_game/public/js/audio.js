@@ -278,6 +278,18 @@ function playSfx(name) {
       tone({ f0: 320, f1: 1500, dur: 0.22, vol: 0.3, type: 'sawtooth', attack: 0.005, lp: 4000 });
       noise({ dur: 0.22, vol: 0.14, f0: 1200, f1: 5000, type: 'highpass', q: 0.8 });
       break;
+    case 'overtake': // ultrapassagem: dois blips ascendentes rápidos
+      tone({ f0: 740, dur: 0.07, vol: 0.2, type: 'triangle', attack: 0.005 });
+      tone({ f0: 1108, dur: 0.12, vol: 0.2, type: 'triangle', at: 0.07, attack: 0.005 });
+      break;
+    case 'passed': // perdeu posição: dois blips descendentes discretos
+      tone({ f0: 620, dur: 0.08, vol: 0.16, type: 'triangle', attack: 0.005 });
+      tone({ f0: 415, dur: 0.12, vol: 0.16, type: 'triangle', at: 0.08, attack: 0.005 });
+      break;
+    case 'final_lap': // última volta: chamada curta (quinta justa)
+      tone({ f0: 659, dur: 0.1, vol: 0.22, type: 'triangle', attack: 0.005 });
+      tone({ f0: 988, dur: 0.2, vol: 0.22, type: 'triangle', at: 0.1, attack: 0.005 });
+      break;
     default:
       break; // nome desconhecido: no-op
   }

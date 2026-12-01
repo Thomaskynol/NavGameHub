@@ -14,6 +14,7 @@ const hudFacade = {
   notice(text, kind, ms) { hudApi?.notice(text, kind, ms); },
   countdown(n) { hudApi?.countdown(n == null ? null : Number(n)); },
   setInvalidLap(b) { hudApi?.setInvalidLap(!!b); },
+  hit(s) { hudApi?.hit?.(s); },
 };
 export const hud = hudFacade;
 

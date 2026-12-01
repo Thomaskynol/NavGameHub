@@ -549,6 +549,10 @@ export function createUI(ctx) {
 
     results(el, data) {
       const rows = data.rows || [];
+      const winner = rows.find((r) => r.place === 1) || rows[0] || null;
+      const bestOverall = rows.reduce((acc, r) => (
+        r.bestMs != null && (acc == null || r.bestMs < acc) ? r.bestMs : acc
+      ), null);
       const table = h('table', { class: 'results-table' },
         h('thead', {},
           h('tr', {},
@@ -560,9 +564,10 @@ export function createUI(ctx) {
         ),
       );
       const tbody = h('tbody');
-      for (const r of rows) {
+      rows.forEach((r, i) => {
         const dnf = !!r.dnf;
-        tbody.append(h('tr', { class: r.id === selfId ? 'r-you' : '' },
+        const isBest = r.bestMs != null && bestOverall != null && r.bestMs === bestOverall;
+        tbody.append(h('tr', { class: r.id === selfId ? 'r-you' : '', style: { animationDelay: `${Math.min(i * 60, 360)}ms` } },
           h('td', {}, h('span', {
             class: `place-medal${r.place === 1 ? ' place-1' : r.place === 2 ? ' place-2' : r.place === 3 ? ' place-3' : ''}`,
             text: r.place != null ? String(r.place) : '—',
@@ -573,13 +578,18 @@ export function createUI(ctx) {
             r.id === selfId ? h('span', { class: 'tag tag-you', text: 'você' }) : null,
           )),
           h('td', { class: `num${dnf ? ' r-dnf' : ''}`, text: dnf ? 'Não concluiu' : fmtTime(r.timeMs) }),
-          h('td', { class: `num${!r.bestMs ? ' r-dnf' : ''}`, text: r.bestMs != null ? fmtTime(r.bestMs) : '—' }),
+          h('td', { class: `num${!r.bestMs ? ' r-dnf' : ''}${isBest ? ' r-best' : ''}`, text: r.bestMs != null ? `${isBest ? '★ ' : ''}${fmtTime(r.bestMs)}` : '—' }),
         ));
-      }
+      });
       table.append(tbody);
 
       el.append(h('div', { class: 'card card-wide' },
         h('h2', { class: 'screen-title', text: 'Resultado da corrida' }),
+        winner && !winner.dnf ? h('p', { class: 'results-winner', role: 'status' },
+          h('span', { class: 'glyph glyph-diamond', 'aria-hidden': 'true' }),
+          ` ${winner.dname || 'Piloto'} venceu!`,
+          winner.id === selfId ? ' Vitória sua!' : '',
+        ) : null,
         data.reason ? h('p', { class: 'results-reason' },
           h('span', { class: 'glyph glyph-diamond', style: { color: 'var(--accent-2)' } }),
           String(data.reason)) : null,
