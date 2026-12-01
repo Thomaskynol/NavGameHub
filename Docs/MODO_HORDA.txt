@@ -17,11 +17,14 @@ existe ou foi testado — a prova está nos testes (packages/server/test/
 horde*.test.ts, tools/horde-browser.mjs) e na validação da Fase 4 abaixo.
 
 FASE 4 — ROBUSTEZ E VALIDAÇÃO (2026-11-30, feita)
-- Anti-stall com tolerância (horde.ts): 3 s sem progresso (>10 px) →
-  reposiciona num ponto caminhável perto do vivo mais próximo (tenta
-  90/150/220 px, vale nos 2 mapas). Exceções: cuspidor segurando a posição
+- Anti-stall com tolerância (horde.ts, corrigido 2026-12-01: pop em cima do
+  jogador): 3 s sem MOVIMENTO PRÓPRIO (>10 px andados, não distância fechada)
+  → reposiciona num ponto caminhável LONGE dos vivos (>=500 px, como o
+  spawn). Quem anda mas não alcança (vivo mais rápido/kitando) não está
+  preso e não teleporta. Exceções: cuspidor segurando a posição
   de cuspe (<=350 px com linha de tiro) não teleporta; chefe em investida
-  nunca teleporta. Teste dedicado: horde-antistall.test.ts (5).
+  nunca teleporta; já em corpo a corpo (<=ataque+40 px) não teleporta.
+  Teste dedicado: horde-antistall.test.ts (6).
 - Perf 8j/70 zumbis, medido em localhost (horde-perf.test.ts):
   snapshot JSON 8511 B (< teto WS 16 KB — SEM culling), sim tick médio
   0,15 ms (60 Hz = 16,6 ms), buildSnapshot médio 0,02 ms (20 Hz = 50 ms).
@@ -188,10 +191,11 @@ Regras do diretor:
   - Avisar o spawn ~1,5 s antes (círculo/portal).
   - A onda só termina quando o último zumbi da onda morre.
   - Chefe: ao morrer, os adds da onda somem e a onda é considerada limpa.
-  - Anti-stall: se um zumbi ficar sem progresso por vários segundos (preso em
-    geometria ou jogador em ponto inalcançável), reposicioná-lo para um ponto
-    válido perto do jogador mais próximo. Isso precisa ser testado nos dois
-    mapas.
+  - Anti-stall: se um zumbi ficar sem SE MOVER por vários segundos (preso em
+    geometria — mede o quanto ele andou, não o quanto fechou a distância,
+    para não punir kite), reposicioná-lo para um ponto
+    válido LONGE dos jogadores (>=500 px, como o spawn; nunca em cima).
+    Isso precisa ser testado nos dois mapas.
 
 --------------------------------------------------------------------------------
 6. BESTIÁRIO

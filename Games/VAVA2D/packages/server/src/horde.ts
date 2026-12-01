@@ -25,7 +25,8 @@ export interface Zombie {
   attackCd: number;
   radius: number;
   stuckT: number;
-  lastDist: number;
+  lastX: number;
+  lastY: number;
   // Cuspidor: recarga do cuspe.
   rangedCd: number;
   // Colosso: invocação e investida telegrafada.
@@ -349,7 +350,8 @@ export class HordeDirector {
       attackCd: 0,
       radius: base.radius,
       stuckT: 0,
-      lastDist: Number.POSITIVE_INFINITY,
+      lastX: x,
+      lastY: y,
       rangedCd: HORDE.spitInterval,
       summonCd: HORDE.bossSummonInterval,
       chargeCd: HORDE.bossChargeInterval,
@@ -754,12 +756,16 @@ export class HordeDirector {
   }
 
   /**
-   * Anti-stall Fase 4: sem progresso por N segundos (com tolerância) →
-   * reposiciona num ponto caminhável perto do vivo mais próximo.
+   * Anti-stall Fase 4 (corrigido: pop em cima do jogador): sem movimento
+   * PRÓPRIO por N segundos (com tolerância) → reposiciona num ponto
+   * caminhável LONGE dos vivos (>=500px, como o spawn), nunca em cima.
+   * Mede o quanto o zumbi ANDOU, não o quanto fechou a distância: quem anda
+   * mas não alcança (vivo mais rápido/kitando) não está preso e não teleporta.
    * Exceções (não é stall, não teleporta):
    * - chefe em investida: updateBoss retorna antes, nem chega aqui;
    * - cuspidor parado na posição de cuspe (<=350px COM linha de tiro):
-   *   segurar posição cuspindo é o comportamento correto dele.
+   *   segurar posição cuspindo é o comportamento correto dele;
+   * - já em corpo a corpo (<=ataque+40px): está onde deve estar.
    */
   private checkStall(
     zombie: Zombie,
@@ -775,25 +781,29 @@ export class HordeDirector {
       !this.segmentBlocked(zombie.x, zombie.y, target.x, target.y, obstacles)
     ) {
       zombie.stuckT = 0;
-      zombie.lastDist = dist;
+      zombie.lastX = zombie.x;
+      zombie.lastY = zombie.y;
       return;
     }
     zombie.stuckT += dt;
     if (zombie.stuckT < STUCK_SECONDS) return;
-    const progressed = zombie.lastDist - dist;
+    const moved = Math.hypot(zombie.x - zombie.lastX, zombie.y - zombie.lastY);
     zombie.stuckT = 0;
-    zombie.lastDist = dist;
-    if (progressed >= STUCK_MIN_PROGRESS || dist <= HORDE.attackRange + 40) return;
-    const spot = this.nearSpot(target, obstacles);
-    if (spot) {
-      zombie.x = spot.x;
-      zombie.y = spot.y;
-    }
+    zombie.lastX = zombie.x;
+    zombie.lastY = zombie.y;
+    if (moved >= STUCK_MIN_PROGRESS || dist <= HORDE.attackRange + 40) return;
+    const spot = this.pickSpawn(targets, obstacles);
+    zombie.x = spot.x;
+    zombie.y = spot.y;
+    zombie.lastX = spot.x;
+    zombie.lastY = spot.y;
   }
 
   /**
    * Ponto caminhável perto do vivo: tenta 90/150/220px em 8 direções
    * (dentro da arena, fora de obstáculo). Sem ponto livre, mantém posição.
+   * Uso restrito à invocação do Colosso (aviso telegrafado de 1.5s, legítimo);
+   * o anti-stall reposiciona LONGE (pickSpawn), nunca aqui.
    */
   private nearSpot(
     target: ZombieTarget,
