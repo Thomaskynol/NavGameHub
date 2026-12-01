@@ -60,7 +60,7 @@ Chain Lightning (AA→242 até 4 alvos), Caerleon (Q→reseta CD do Q; **CD 60s 
 
 | # | Alvo | Campo/valor (unidade) | Justificativa | Origem |
 |---|---|---|---|---|
-| 1 | rending-rage | custo 4/etapa, CD 2,5s | custos por etapa corrompidos | D.2 |
+| 1 | rending-rage | custo 4/etapa, CD 1,2s/etapa, janela combo 2,5s | "2,5s" do levantamento = janela de reset do combo, não CD por etapa (equipment.json cd 1.2; DECISÃO lote1-bug4 em sim.js, travada em lote1-fixes.test.js) | D.2 |
 | 2 | throwing-blades | 207 por alvo | unidade por lâmina/alvo pendente | D.3 |
 | 3 | dash (dagger) | custo 1, CD 23,5s | campo bruto 0,08; tooltip não confirmado | D.3 |
 | 4 | ice-shard | custo 8 | custo atual pendente | D.5 |
@@ -127,12 +127,13 @@ Tooltip/cliente deve usar estes mesmos valores — proibido X/NaN/placeholder/bo
   contadores independentes.
 - Morte/respawn do monstro zera só `{dano,dps}` (`dmgTotal=0, dmgWindow=[]`);
   `healTotal` é preservado (sim `tick` respawn; E2E S3 comprova dano zerado).
-- Reset manual (`{type:'pveReset', heal:true/false}` no servidor; botão "zerar"
-  no cliente): sempre zera `{dano,dps}`; `heal` só zera se `heal:true`.
-  Cliente local (fallback offline) deve espelhar: zerar dano/DPS sempre, cura
-  só quando o usuário pede.
+- Reset manual (`{type:'pveReset', heal:true/false}` no servidor; botões
+  "zerar dano"/"zerar cura" no cliente): sem `heal` zera SÓ `{dano,dps}`
+  (cura preservada); `heal:true` zera SÓ `healTotal` (dano/DPS preservados).
+  Cliente local (fallback offline) deve espelhar a mesma separação
+  (travada em `tests/lote1-fixes.test.js` lote1-bug3 + E2E S3).
 - Origem: PRODUTO §9 (dano/DPS zeram no reaparecer; cura com contador separado)
-  + `lib/sim.js` respawn + `server.js#case 'pveReset'` (leitura; sem editar sim).
+  + `lib/sim.js#function pveResetStats` + `server.js#case 'pveReset'`.
 
 ## 4. APROX restantes no sim (lógica/geometria, `shortcut:` em `lib/sim.js`)
 
